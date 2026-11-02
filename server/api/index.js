@@ -22,18 +22,21 @@ function taoApi() {
   r.use(require('./don'));
   r.use(require('./so-tay'));
   r.use(require('./cai-dat'));
+  r.use(require('./khoa-mo')); // F-136
   r.use(require('./giong-mai'));
   r.use(require('./doi-ai'));
   r.use(require('./ket-noi'));
   r.use(require('./hop-thu'));
   r.use(require('./bao-cao'));
   r.use(require('./kich-ban'));
+  r.use(require('./lich-ngay')); // TV2 Live cả ngày
   r.use(require('./live'));
   r.use(require('./truoc-live')); // F-96
   r.use(require('./anh-khach')); // F-104
   r.use(require('./nhin')); // F-107
   r.use(require('./dien-tap'));
   r.use(require('./man-hinh'));
+  r.use(require('./song')); // HT2 F-155: Lên sóng / Kết thúc
   r.use(require('./agent'));
 
   r.use((req, res) => res.status(404).json({ loi: { ma: 'KHONG_CO_DUONG', thong_diep: BAN_CU } }));

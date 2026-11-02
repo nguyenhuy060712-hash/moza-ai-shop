@@ -127,7 +127,7 @@ function xacNhanBangNut(h, khoa, tinId, { thanhToan = null } = {}) {
   if (d.trang_thai !== 'cho_xac_nhan') return { ket_qua: 'khong_xac_nhan_duoc', don: d, ly_do: `Đơn đang ${d.ten_trang_thai}.` };
   if (khoaPhienBan(d) !== khoa) return { ket_qua: 'don_da_doi', don: d };
   // #73: khách từng hoàn nhiều đơn → người gọi xác nhận, không xác nhận tự động (kể cả bấm nút).
-  const soHoan = d.khach_id ? don.danhSach({ trangThai: 'hoan' }).filter((x) => x.khach_id === d.khach_id).length : 0;
+  const soHoan = don.soHoanCua(d); // F-141: theo khách, nick hoặc số điện thoại
   if (soHoan >= caiDat.banHang().nguong_hoan) {
     // F-89: khách chọn chuyển khoản mà từng hoàn nhiều → không gửi mã QR (không nhận tiền trước khi người gọi xác nhận).
     const ghi = thanhToan === 'chuyen_khoan' ? ' Khách chọn chuyển khoản: gọi xong mới gửi mã QR (Hộp thư → nhờ Tư vấn viên gửi mã chuyển khoản).' : '';

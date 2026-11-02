@@ -28,11 +28,22 @@ function bangGia(bayGio = new Date()) {
   return b;
 }
 
-/** USD cho một lần gọi. Model lạ tính theo giá cao nhất để mức trần không bị hụt. */
-function tinhChiPhi(model, tokenVao, tokenRa, bayGio = new Date()) {
+/**
+ * USD cho một lần gọi. Model lạ tính theo giá cao nhất để mức trần không bị hụt.
+ * KB1 (R1, R3): tham số 4 là `{ bayGio, dem, ghiDem, ttl }` (vẫn nhận `Date` như cũ). `tokenVao` đã GỒM token lưu đệm (OpenAI
+ * `input_tokens`): phần đọc đệm tính giá vào × `doc_dem`, phần ghi đệm × `ghi_dem` (gia-model.json khối "dem", model đè được).
+ */
+function tinhChiPhi(model, tokenVao, tokenRa, tuyChon = {}) {
+  const { bayGio = new Date(), dem = 0, ghiDem = 0, ttl = null } = tuyChon instanceof Date ? { bayGio: tuyChon } : (tuyChon || {});
   const b = bangGia(bayGio);
   const g = b.model[model] || b.mac_dinh;
-  return ((tokenVao || 0) * g.vao + (tokenRa || 0) * g.ra) / 1e6;
+  const heSoDoc = g.doc_dem ?? b.dem?.doc_dem ?? 1;
+  // Ghi đệm giữ 12 giờ tính 2,5 × (30 phút mặc định 1,25 ×) — tra 01/11/2026, guides/prompt-caching.
+  const heSoGhi = ttl === '12h' ? (g.ghi_dem_12h ?? b.dem?.ghi_dem_12h ?? 2.5) : (g.ghi_dem ?? b.dem?.ghi_dem ?? 1);
+  const doc = Math.min(dem || 0, tokenVao || 0);
+  const ghi = Math.min(ghiDem || 0, (tokenVao || 0) - doc);
+  const thuong = (tokenVao || 0) - doc - ghi;
+  return ((thuong + doc * heSoDoc + ghi * heSoGhi) * g.vao + (tokenRa || 0) * g.ra) / 1e6;
 }
 
 /** USD cho một phiên chép lời người dẫn: theo phút tiếng (OpenAI) hoặc theo token (Gemini; không có số token thì ước theo giây). */
@@ -222,5 +233,36 @@ function tuTatDungAi(bayGio = new Date()) {
   return true;
 }
 
-module.exports = { bangGia, tinhChiPhi, tinhChiPhiChepLoi, tinhChiPhiMieng, tinhChiPhiTts, tinhChiPhiTtsKyTu, tinhChiPhiDoc, modelSapTat, modelDangDung, dauNgayVN, tongQuan, mucTran, datMucTran, kiemMucTran,
+/**
+ * F-133 (A7): ước tính USD cho MỘT GIỜ live với các tính năng đang bật, theo bảng giá — chỉ để hiển thị ở Bắt đầu live, không
+ * đổi trần. Giả định (ước lượng, cần đo ở buổi thật): Director + Co-host chạy ~120 lượt/giờ, mỗi lượt ~3.000 token vào, ~300 ra;
+ * micro người dẫn mở cả giờ; Mai nói / dẫn chính giữ phiên miệng cả giờ (miệng tính theo token: ~25 token tiếng/giây vào cả giờ,
+ * ra nửa giờ); Đội AI dẫn đọc ~30 phút tiếng/giờ.
+ * @param {{che_do_ai?:string, mai_dan?:boolean, doi_ai?:boolean, mieng?:string, dien_tap?:boolean}|null} p  phiên (null: theo Cài đặt)
+ */
+function uocTinhGio(p = null, bayGio = new Date()) {
+  const phan = [];
+  const them = (ten, usd) => { if (usd > 0) phan.push({ ten, usd: Math.round(usd * 1000) / 1000 }); };
+  const cheDo = p?.che_do_ai || 'goi_y';
+  if (cheDo !== 'tat') {
+    let model = null;
+    try { model = caiDat.layAgent('director').model; } catch { /* chưa có Agent */ }
+    them('AI đọc bình luận, gợi ý (Director, Co-host)', 120 * tinhChiPhi(model || '', 3000, 300));
+    them('Chép lời người dẫn (micro)', tinhChiPhiChepLoi('gpt-live-transcribe', 3600, 0, 0, bayGio));
+  }
+  if (cheDo === 'noi' && !p?.doi_ai) {
+    const mieng = p?.mieng || (() => { try { return caiDat.mieng().model; } catch { return 'gpt-live-1'; } })();
+    them(p?.mai_dan ? 'Mai dẫn chính (giọng)' : 'Mai nói (giọng)', tinhChiPhiMieng(mieng, { giay: 3600, token: { vao: { AUDIO: 25 * 3600 }, ra: { AUDIO: 25 * 1800 } } }, bayGio));
+  }
+  if (p?.doi_ai) {
+    const tts = require('../agent/nha-cung-cap/tts').modelMacDinh();
+    them('Đội AI dẫn (máy đọc ~30 phút)', tinhChiPhiTts(tts, 15000, 25 * 1800, bayGio));
+  }
+  const tong = Math.round(phan.reduce((s, x) => s + x.usd, 0) * 100) / 100;
+  let tranGio = null;
+  try { tranGio = mucTran().gio; } catch { /* chưa mở cơ sở dữ liệu */ }
+  return { tong_gio: tong, phan, tran_gio: tranGio, ty_le_tran: tranGio ? Math.round((tong / tranGio) * 100) / 100 : null };
+}
+
+module.exports = { uocTinhGio, bangGia, tinhChiPhi, tinhChiPhiChepLoi, tinhChiPhiMieng, tinhChiPhiTts, tinhChiPhiTtsKyTu, tinhChiPhiDoc, modelSapTat, modelDangDung, dauNgayVN, tongQuan, mucTran, datMucTran, kiemMucTran,
   mucDo, baoVuotTran, tuTatDungAi, coLiveHomNay };

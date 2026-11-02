@@ -46,6 +46,9 @@ class FacebookGia extends EventEmitter {
     this.chuKyTimLiveMs = 1000;
     this.treMs = treMs;
     this.luongHong = false;
+    this.luongTreo = false; // F-132
+    this.matTinHieu = false; // F-130
+    this.pingMs = 10000; // tiếng ping giữ luồng, như ": ping" của streaming-graph
     this.hongGui = false; // Phòng diễn tập: giả mất mạng khi gửi (F-25)
     this.meta = new MetaGia({ tinhHuong, pages: PAGE_GIA });
     // Như chủ shop đã bấm "Tạo bộ mẫu tin" từ trước: bộ mẫu Utility của MOZA có sẵn, đã duyệt.
@@ -117,6 +120,7 @@ class FacebookGia extends EventEmitter {
 
   trangThai() {
     return { dang_phat: this.cacLive.length > 0, live: this.live, so_live: this.cacLive.length, luong_hong: this.luongHong,
+      luong_treo: this.luongTreo, mat_tin_hieu: this.matTinHieu,
       tinh_huong: { id: this.meta.tinhHuongTen, ten: this.meta.th.ten }, cam_nhan: [...this.meta.pages.values()].some((p) => p.camNhan) };
   }
 
@@ -139,11 +143,52 @@ class FacebookGia extends EventEmitter {
     return this.cacLive.find((x) => x.id === l.id);
   }
 
-  /** Kết thúc mọi live giả (hoặc một live theo id). Video xem lại vẫn còn (H12). */
+  /**
+   * Kết thúc mọi live giả (hoặc một live theo id). Video xem lại vẫn còn (H12).
+   * HT2 (H28, hợp đồng `ketThucLive(liveId)`): có id → POST /{live}?end_live_video=true — kết thúc cả live vừa tạo chưa có luồng.
+   */
   ketThucLive(id = null) {
+    if (id && this.meta.lives.has(id)) { this.goi(() => this.meta.ketThucLiveApi(id)); return { id }; }
     if (!this.cacLive.length) throw new LoiNghiepVu('KHONG_CO_LIVE_GIA', 'Chưa có live giả nào đang phát.', 409);
     for (const l of this.cacLive) if (!id || l.id === id) this.meta.ketThucLive(l.id);
+    return { id };
   }
+
+  /**
+   * HT2 F-155 (H27): MOZA tạo buổi live trên Page (cách A). Trả `{id, page_id, secure_stream_url}` — địa chỉ phát có KHÓA một lần:
+   * nơi gọi chỉ được đưa thẳng vào OBS, không ghi đâu.
+   */
+  async taoLive({ page_id: pageId = PAGE_GIA[0].id, tieu_de: tieuDe = '', mo_ta: moTa = '' } = {}) {
+    const r = this.goi(() => this.meta.taoLive(pageId, { title: tieuDe, description: moTa, status: 'LIVE_NOW' }));
+    return { id: r.id, page_id: String(pageId), secure_stream_url: r.secure_stream_url };
+  }
+
+  /** TV2: hẹn giờ buổi live trên Page (≤ 7 ngày). bat_dau_luc: ISO. Không trả địa chỉ phát (lấy lúc Lên sóng). */
+  async henLive({ page_id: pageId = PAGE_GIA[0].id, tieu_de: tieuDe = '', mo_ta: moTa = '', bat_dau_luc: luc } = {}) {
+    const r = this.goi(() => this.meta.henLive(pageId, { title: tieuDe, description: moTa, status: 'SCHEDULED_UNPUBLISHED', event_params: { start_time: Math.floor(new Date(luc).getTime() / 1000) } }));
+    return { id: r.id, page_id: String(pageId) };
+  }
+
+  async doiGioLive(id, batDauLuc) {
+    this.goi(() => this.meta.doiGioLive(id, { event_params: { start_time: Math.floor(new Date(batDauLuc).getTime() / 1000) } }));
+    return { id };
+  }
+
+  async huyLiveHen(id) { this.goi(() => this.meta.huyLiveHen(id)); return { id }; }
+
+  /** Địa chỉ phát (khóa một lần) + trạng thái của một buổi live đã tạo / đã hẹn. */
+  async docLive(id) { const r = this.goi(() => this.meta.docLive(id)); return { id, trang_thai: r.status, secure_stream_url: r.secure_stream_url }; }
+
+  async phatLiveHen(id) { this.goi(() => this.meta.phatLiveHen(id)); return { id }; }
+
+  /** Điều kiện Page lên live của Meta (≥ 100 người theo dõi). */
+  async dieuKienLive({ page_id: pageId = PAGE_GIA[0].id } = {}) {
+    const r = this.goi(() => this.meta.soNguoiTheoDoi(pageId));
+    return { page_id: String(pageId), nguoi_theo_doi: r.followers_count };
+  }
+
+  /** Buổi tập / test: luồng OBS giả tới Facebook giả → live vừa tạo thành LIVE. */
+  phatLuongGia(id) { this.meta.phatLuong(id); }
 
   /**
    * Người xem giả bình luận (vào live đầu tiên). Người cùng tên là cùng một người. `an_danh`: bình luận không có người gửi
@@ -169,17 +214,46 @@ class FacebookGia extends EventEmitter {
     this.meta.datNguoiXem(this.live.id, n);
   }
 
+  /** F-130: Phòng diễn tập giả "mất tín hiệu" — Facebook trả danh sách live trống (live giả vẫn phát, bình luận vẫn về). */
   async timLiveDangPhat() {
+    if (this.matTinHieu) return [];
     return this.cacLive.map((l) => ({ ...l }));
+  }
+
+  /** F-130: 'dang_phat' | 'da_ket_thuc' (thành video xem lại) | 'khong_ro' (đang mất tín hiệu, không biết live). */
+  async trangThaiLive(liveId) {
+    if (this.matTinHieu) return 'khong_ro';
+    const l = this.meta.lives.get(liveId);
+    if (!l) return 'khong_ro';
+    return l.trang_thai === 'LIVE' ? 'dang_phat' : 'da_ket_thuc';
+  }
+
+  datMatTinHieu(bat) {
+    this.matTinHieu = !!bat;
+    this.emit('thay_doi', this.trangThai());
+    return this.trangThai();
+  }
+
+  /**
+   * F-132: Phòng diễn tập giả "luồng treo" — luồng vẫn mở nhưng không gửi gì (cả tiếng ping), như Wi-Fi chết lâm sàng.
+   * Luồng mở sau đó cũng treo cho tới khi tắt.
+   */
+  datLuongTreo(bat) {
+    this.luongTreo = !!bat;
+    this.emit('thay_doi', this.trangThai());
+    return this.trangThai();
   }
 
   /**
    * Luồng bình luận trực tiếp. Luồng hỏng thì gọi `khiLoi` một lần và tự đóng (như mất kết nối tới streaming-graph của
-   * Facebook thật); phòng live chuyển sang hỏi định kỳ bằng docBinhLuan.
+   * Facebook thật); phòng live chuyển sang hỏi định kỳ bằng docBinhLuan. `khiCoTin`: mỗi mẩu dữ liệu (bình luận, ping
+   * mỗi `pingMs`) — phòng live canh luồng im lặng (F-132).
    */
-  moLuongBinhLuan(liveId, fn, khiLoi = () => {}) {
+  moLuongBinhLuan(liveId, fn, khiLoi = () => {}, khiCoTin = () => {}) {
     let dong = false;
-    const nghe = (bl) => { if (!dong && bl.live_id === liveId) fn(bl); };
+    const nghe = (bl) => { if (!dong && !this.luongTreo && bl.live_id === liveId) { khiCoTin(); fn(bl); } };
+    const ping = setInterval(() => { if (!dong && !this.luongTreo) khiCoTin(); }, this.pingMs);
+    ping.unref?.();
     const hong = () => {
       if (dong) return;
       dongLuong();
@@ -187,6 +261,7 @@ class FacebookGia extends EventEmitter {
     };
     const dongLuong = () => {
       dong = true;
+      clearInterval(ping);
       this.off('binh_luan', nghe);
       this.off('luong_hong', hong);
     };

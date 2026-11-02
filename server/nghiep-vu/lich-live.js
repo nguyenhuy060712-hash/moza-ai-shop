@@ -56,15 +56,32 @@ function lucCua(ngay, gio) {
  * Các buổi trong [tu, den) (đã áp dời / hủy).
  * @returns {{luc:string, ngay:string, gio:string, thu:number, doi:boolean}[]}
  */
-function cacBuoi(tu, den) {
+/** TV2 (Y10): giờ các phiên lịch ngày còn hiệu lực theo ngày — ngày có lịch ngày thì dùng giờ lịch ngày thay giờ lịch tuần. */
+function lichNgayTheoNgay() {
+  try {
+    const m = new Map();
+    for (const r of require('../db/ket-noi').csdl().prepare("SELECT ngay, gio FROM lich_ngay WHERE trang_thai NOT IN ('huy', 'bo_lo') ORDER BY gio").all()) m.set(r.ngay, [...(m.get(r.ngay) || []), r.gio]);
+    return m;
+  } catch { return new Map(); } // chưa nâng cấp 028
+}
+
+function cacBuoi(tu, den, { boQuaLichNgay = false } = {}) {
   const l = lich();
-  if (!l.buoi.length) return [];
+  const ln = boQuaLichNgay ? new Map() : lichNgayTheoNgay();
+  if (!l.buoi.length && !ln.size) return [];
   const ra = [];
   const bd = new Date(ngayVN(tu) + 'T00:00:00+07:00').getTime() - 86400e3;
   for (let t = bd; t < new Date(den).getTime() + 86400e3; t += 86400e3) {
     const ngay = ngayVN(t + 12 * 3600e3);
     const thu = new Date(`${ngay}T12:00:00+07:00`).getUTCDay();
     const nl = l.ngoai_le.find((x) => x.ngay === ngay);
+    if (ln.has(ngay)) {
+      for (const g of ln.get(ngay)) {
+        const luc = lucCua(ngay, g);
+        if (luc >= new Date(tu).getTime() && luc < new Date(den).getTime()) ra.push({ luc: new Date(luc).toISOString(), ngay, gio: g, thu, doi: false, lich_ngay: true });
+      }
+      continue;
+    }
     for (const b of l.buoi.filter((x) => x.thu === thu)) {
       if (nl?.huy) continue;
       const gio = nl?.gio_moi || b.gio;
@@ -113,12 +130,13 @@ function doiBuoi({ ngay, huy = false, gio_moi: gioMoi = null, bo = false }) {
 /** Dòng cho nguồn của AI (dongCaiDat): "Lịch live: 20:00 thứ Ba, thứ Năm hằng tuần; buổi kế 20:00 thứ Năm 2/10". */
 function dongLich(bayGio = Date.now()) {
   const l = lich();
-  if (!l.buoi.length) return null;
+  const homNay = lichNgayTheoNgay().get(ngayVN(bayGio)) || [];
+  if (!l.buoi.length) return homNay.length ? `Lịch live hôm nay: ${homNay.join(', ')}${buoiKe(bayGio) ? `; buổi kế ${buoiKe(bayGio).chu}` : ''}` : null;
   const theoGio = new Map();
   for (const b of l.buoi) theoGio.set(b.gio, [...(theoGio.get(b.gio) || []), TEN_THU[b.thu]]);
   const chu = [...theoGio.entries()].map(([g, thu]) => `${g} ${thu.join(', ')}`).join('; ');
   const ke = buoiKe(bayGio);
-  return `Lịch live: ${chu} hằng tuần${ke ? `; buổi kế ${ke.chu}` : ''}`;
+  return `Lịch live: ${chu} hằng tuần${homNay.length ? `; hôm nay: ${homNay.join(', ')}` : ''}${ke ? `; buổi kế ${ke.chu}` : ''}`;
 }
 
 module.exports = { TEN_THU, lich, datLich, cacBuoi, buoiKe, khopBuoi, doiBuoi, dongLich, chuBuoi, ngayVN };

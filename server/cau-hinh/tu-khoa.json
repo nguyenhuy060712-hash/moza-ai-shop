@@ -349,5 +349,25 @@
       "khong dung hinh",
       "dung dung hinh"
     ]
+  },
+  "chot_them": {
+    "_ghi_chu": "F-137 (#156): bình luận chốt lại món đã có trong đơn đang mở chỉ được CỘNG khi câu có ý thêm rõ — câu chứa một cụm dưới đây (bỏ dấu), hoặc ghi số lượng khác câu chốt trước (\"2 cái\", \"x2\"). Không có thì không cộng: nhãn \"Chốt lặp\" + thẻ nhắn cách lấy thêm.",
+    "cum": [
+      "them",
+      "nua",
+      "cho ban",
+      "cho chi",
+      "cho em gai",
+      "cho me",
+      "cho vo",
+      "cho chong",
+      "cho con",
+      "cho nguoi yeu",
+      "cho bo",
+      "cho ba",
+      "tang",
+      "cai nua",
+      "lay tiep"
+    ]
   }
 }

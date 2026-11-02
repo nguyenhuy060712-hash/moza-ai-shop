@@ -508,6 +508,7 @@ class MiengCuaMai {
       // F-112: Decisions trong lúc Mai nói — chỉ khi bật và miệng có hỗ trợ (GPT-Live; miệng giả mô phỏng).
       ...({ ...QD(), ...this.quyetDinhMai }.bat && ['openai', 'gia'].includes(loai.nha) ? { cauHoiQuyetDinh: cauHoiQuyetDinh(p), khiQuyetDinh: cua((qd) => this.nhanQuyetDinh(p.id, qd)) } : {}),
     });
+    this.bocCongVideo(m);
     let hen;
     try {
       // Lưới an toàn: kết nối của hãng treo thì vẫn không chặn vòng đồng bộ (đổi chế độ, đổi đoạn, đóng miệng).
@@ -581,7 +582,48 @@ class MiengCuaMai {
   /* ---------------- tiếng ---------------- */
 
   guiAm(pcm16k) {
-    if (this.m?.sanSang) this.m.ket.guiAm(pcm16k);
+    // F-156 (Y6): video có tiếng đang phát → ngừng đưa micro vào máy đọc (tiếng video lọt micro sẽ thành "lời người dẫn").
+    if (this.m?.sanSang && !this.dangChoVideo()) this.m.ket.guiAm(pcm16k);
+  }
+
+  /* ---------------- cổng video có tiếng (F-156, docs/16 4.14 Y6) ---------------- */
+
+  /** Đang trong thời gian video có tiếng phát trên sóng: Mai không bắt đầu câu mới. */
+  dangChoVideo(m = this.m) {
+    return !!m && Date.now() < (m.tamNgheDen || 0);
+  }
+
+  /**
+   * Mai im trong `ms` (video sản phẩm có tiếng đang phát): câu đang nói nói nốt; không giao lượt mới; lời nhờ nói (`hoi`) và bối
+   * cảnh (`duaNguCanh`) giữ hàng, hết giờ mới gửi theo thứ tự. `ms` = 0 → thôi chờ ngay (video bị thay / người dẫn đổi hình).
+   */
+  tamNgheDen(ms) {
+    const m = this.m;
+    if (!m) return;
+    clearTimeout(m.henVideo);
+    m.tamNgheDen = ms > 0 ? Date.now() + ms : 0;
+    if (ms > 0) {
+      m.henVideo = setTimeout(() => this.xaChoVideo(m), ms + 50);
+      m.henVideo.unref?.();
+    } else this.xaChoVideo(m);
+  }
+
+  xaChoVideo(m) {
+    if (this.m !== m || this.dangChoVideo(m)) return;
+    m.tamNgheDen = 0;
+    const ds = m.choVideo || [];
+    m.choVideo = [];
+    for (const [ten, x] of ds) { try { m.ket[`_${ten}`](...x); } catch (e) { console.error(`  [miệng] gửi lời giữ lúc video: ${anKhoa(e.message)}`); } }
+  }
+
+  /** Bọc `hoi` / `duaNguCanh` của kết nối: trong cổng video thì xếp hàng (nhiều đường gọi trực tiếp — một chỗ chặn cho chắc). */
+  bocCongVideo(m) {
+    m.choVideo = [];
+    for (const ten of ['hoi', 'duaNguCanh']) {
+      if (typeof m.ket?.[ten] !== 'function') continue;
+      m.ket[`_${ten}`] = m.ket[ten].bind(m.ket);
+      m.ket[ten] = (...x) => (this.dangChoVideo(m) ? void m.choVideo.push([ten, x]) : m.ket[`_${ten}`](...x));
+    }
   }
 
   datLoa(ws) {
@@ -830,6 +872,7 @@ class MiengCuaMai {
     const m = this.m;
     const d = this.dan;
     if (!m?.sanSang || !m.maiDan || !d || d.phienId !== m.phienId || d.tamDung) return;
+    if (this.dangChoVideo(m)) return; // F-156: video có tiếng đang phát — không giao lượt mới
     if (!this.coLoa()) return; // chưa có Màn hình người dẫn phát tiếng: chưa nói, để không mất câu mở màn
     const bayGio = Date.now();
     if (this.nguoiDanDangNoi()) {
@@ -1012,11 +1055,11 @@ class MiengCuaMai {
    * Câu hỏi người xem Director giao khi Mai dẫn chính: xếp hàng, Mai trả lời ở chỗ nghỉ kế tiếp.
    * @param {{cauHoi:string, so?:number|null, ten?:string|null}} o  ten: tên Facebook của người hỏi (Mai gọi tên gọi)
    */
-  xepCauHoi({ cauHoi, so = null, ten = null }) {
+  xepCauHoi({ cauHoi, so = null, ten = null, binhLuanIds = [] }) {
     const d = this.dan;
     if (!d) return;
     const cau = String(cauHoi).trim().slice(0, 300);
-    d.cho = [...d.cho, { cauHoi: cau, so, ten: tenGoi(ten), luc: Date.now() }].slice(-CAU_HOI_CHO_TOI_DA);
+    d.cho = [...d.cho, { cauHoi: cau, so, ten: tenGoi(ten), binhLuanIds, luc: Date.now() }].slice(-CAU_HOI_CHO_TOI_DA);
     this.phat('live.goi_mai', { phien_id: d.phienId, cau_hoi: cau, tu_nguoi_dan: false, ly_do: 'chờ Mai nói xong đoạn này' });
   }
 
@@ -1024,7 +1067,11 @@ class MiengCuaMai {
     const d = this.dan;
     const bayGio = Date.now();
     d.cho = d.cho.filter((c) => bayGio - c.luc < CAU_HOI_HET_MS);
-    return d.cho.splice(0, CAU_HOI_MOI_LUOT).map((c) => {
+    const lay = d.cho.splice(0, CAU_HOI_MOI_LUOT);
+    // F-149 (Y7): lúc thật sự đưa câu hỏi cho Mai nói → bình luận gốc lên sóng (gộp nhiều câu → hiện bình luận đầu).
+    const id = lay.find((c) => c.binhLuanIds?.length)?.binhLuanIds[0];
+    if (id) require('../../dao-dien').baoBinhLuan({ binh_luan_id: id });
+    return lay.map((c) => {
       this.phat('live.goi_mai', { phien_id: d.phienId, cau_hoi: c.cauHoi, tu_nguoi_dan: false });
       const t = c.so ? sp.layTheoSo(c.so) : null;
       return `${c.ten ? `Bạn ${c.ten} hỏi` : 'Có bạn hỏi'}: "${c.cauHoi.slice(0, 160)}"${t ? ` (về ${sp.tenGoi(t)})` : ''}`;

@@ -255,9 +255,20 @@ export async function ve(khung) {
         h('button', { type: 'button', class: 'btn small danger', onclick: () => { f.anh.splice(i, 1); doi(); } }, 'Bỏ'))),
       f.anh.length < 9 && h('button', { type: 'button', class: 'anh-them', onclick: () => oAnh.click() }, '+ Thêm ảnh'), oAnh);
 
-    // Video (#90): quay bằng điện thoại, chiếu trên Màn hình sản phẩm khi live. MP4 / WebM, tối đa 3 video, mỗi video 80 MB.
+    // Video (#90, F-156 #169): quay bằng điện thoại, phát TRỌN MỘT LẦN trên sóng rồi tự về. MP4 / WebM / MOV (H.264), tối đa 5, mỗi video 80 MB.
+    // Thời lượng tự đo ở trình duyệt (không ô nhập); loại chọn từ danh sách; tiếng gốc mặc định tắt.
+    const TOI_DA_VIDEO = 5;
+    const LOAI_VIDEO = [['khac', 'Loại: khác'], ['mac_thu', 'Mặc thử'], ['can_chat_lieu', 'Cận chất liệu'], ['xoay_360', 'Xoay 360°'], ['so_mau', 'So màu']];
     f.video = f.video || [];
-    const oVideo = h('input', { type: 'file', accept: 'video/mp4,video/webm', hidden: true });
+    const doThoiLuong = (src) => new Promise((ok) => {
+      const v = document.createElement('video');
+      v.preload = 'metadata';
+      v.muted = true;
+      v.onloadedmetadata = () => ok(Number.isFinite(v.duration) && v.duration >= 1 ? Math.round(v.duration * 10) / 10 : null);
+      v.onerror = () => ok(null);
+      v.src = src;
+    });
+    const oVideo = h('input', { type: 'file', accept: 'video/mp4,video/webm,video/quicktime,.mov', hidden: true });
     oVideo.addEventListener('change', async () => {
       const file = oVideo.files[0];
       if (!file) return;
@@ -267,24 +278,45 @@ export async function ve(khung) {
         const r = await fetch('/api/video-tam', { method: 'POST', headers: { 'Content-Type': file.type || 'video/mp4' }, body: file });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.loi?.thong_diep || 'Tải video không được.');
-        f.video.push({ tep: j.tep, mau: null, tam: true });
+        const url = URL.createObjectURL(file);
+        const giay = await doThoiLuong(url);
+        URL.revokeObjectURL(url);
+        // Không đọc được = máy này không phát được (thường là HEVC của iPhone) — chỉ là gợi ý, OBS kiểm thật khi thử.
+        if (giay == null) toast('Máy này chưa phát được video này — có thể OBS cũng không phát được. Trên iPhone: Cài đặt → Camera → Định dạng → "Tương thích nhất", quay lại.', true);
+        f.video.push({ tep: j.tep, mau: null, tam: true, loai: 'khac', co_tieng: false, giay: giay != null && giay <= 600 ? giay : null });
         doi();
       } catch (e) { toast(e.message, true); }
     });
     const urlVideo = (v) => `/api/video/${v.tam || moi ? 'tam' : st.chon}/${v.tep}`;
     const luoiVideo = h('div', { class: 'anh-luoi' },
       f.video.map((v, i) => h('div', { class: 'anh-o' },
-        h('video', { src: `${urlVideo(v)}#t=1`, muted: true, preload: 'metadata', controls: true }),
+        (() => {
+          const e = h('video', { src: `${urlVideo(v)}#t=1`, muted: true, preload: 'metadata', controls: true });
+          // Video cũ chưa có thời lượng: đo lúc xem, lưu cùng lần bấm Lưu.
+          if (v.giay == null) e.addEventListener('loadedmetadata', () => { if (Number.isFinite(e.duration) && e.duration >= 1 && e.duration <= 600) v.giay = Math.round(e.duration * 10) / 10; });
+          return e;
+        })(),
+        h('span', { class: 'muted' }, v.giay ? `${Math.round(v.giay)} giây · phát trọn rồi tự về` : 'Thời lượng: đo khi tải'),
         (() => {
           const c = h('select', { 'aria-label': 'Màu của video' }, h('option', { value: '' }, 'Màu: —'), g1.map((m) => h('option', { value: m, selected: v.mau === m }, m)));
           c.addEventListener('change', () => { v.mau = c.value || null; });
           return c;
         })(),
+        (() => {
+          const c = h('select', { 'aria-label': 'Loại video' }, LOAI_VIDEO.map(([k, t]) => h('option', { value: k, selected: (v.loai || 'khac') === k }, t)));
+          c.addEventListener('change', () => { v.loai = c.value; });
+          return c;
+        })(),
+        (() => {
+          const c = h('input', { type: 'checkbox', checked: !!v.co_tieng });
+          c.addEventListener('change', () => { v.co_tieng = c.checked; });
+          return h('label', { class: 'chon-o', title: 'Bật: tiếng gốc của video lên sóng, Mai im trong lúc video phát' }, c, ' Phát cả tiếng');
+        })(),
         // F-81: video AI dựng từ ảnh không chiếu ở buổi live thật; người bấm bỏ cờ khi đó là video tự quay.
         v.dung_thu && h('span', { class: 'chip warn' }, 'Video dựng thử — không chiếu cho khách'),
         v.dung_thu && h('button', { type: 'button', class: 'btn small', onclick: () => { delete v.dung_thu; doi(); } }, 'Đây là video quay thật'),
         h('button', { type: 'button', class: 'btn small danger', onclick: () => { f.video.splice(i, 1); doi(); } }, 'Bỏ'))),
-      f.video.length < 3 && h('button', { type: 'button', class: 'anh-them', onclick: () => oVideo.click() }, '+ Thêm video'), oVideo);
+      f.video.length < TOI_DA_VIDEO && h('button', { type: 'button', class: 'anh-them', onclick: () => oVideo.click() }, '+ Thêm video'), oVideo);
 
     const khoi1 = h('fieldset', { class: 'khoi' }, h('legend', {}, 'Cơ bản'),
       h('div', { class: 'grid2' },
@@ -296,7 +328,7 @@ export async function ve(khung) {
 
     const khoiAnh = h('fieldset', { class: 'khoi' }, h('legend', {}, 'Ảnh và video'),
       h('div', { class: 'field' }, h('span', {}, `Ảnh (${f.anh.length}/9) — ảnh đầu là đại diện; gắn màu để AI gửi đúng ảnh khi khách hỏi màu đó`), luoiAnh),
-      h('div', { class: 'field' }, h('span', {}, `Video (${f.video.length}/3) — quay mặc thử, cận chất vải; chiếu lên Màn hình sản phẩm khi live (tiếng video tắt)`), luoiVideo));
+      h('div', { class: 'field' }, h('span', {}, `Video (${f.video.length}/${TOI_DA_VIDEO}) — quay mặc thử, cận chất vải, 15–40 giây; phát trọn một lần trên sóng (tiếng gốc chỉ khi bật "Phát cả tiếng")`), luoiVideo));
 
     /* 2. giá */
     const hienThu = (gt) => { const n = docTien(gt); return gt === '' || gt == null ? '' : Number.isNaN(n) ? 'Chưa đọc được — gõ kiểu 289k, 289000, 1tr2' : `= ${tien(n)}`; };

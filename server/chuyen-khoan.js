@@ -20,9 +20,12 @@ const guiThe = require('./gui-the-don');
  */
 async function guiMaChuyenKhoan({ h, d, layKetNoi, khoa }) {
   const tk = caiDat.taiKhoanNhanTien();
+  // F-139: đã nhận một phần (khách thêm món sau khi chuyển) → mã QR chỉ cho phần còn thiếu.
+  const phanThieu = !!(d.tien?.da_nhan && d.tien.thu_ho);
+  const soTien = phanThieu ? d.tien.thu_ho : d.tong_tien;
   if (!tk) return { da_gui: false, co_anh: false, ly_do: 'Shop chưa điền đủ ngân hàng, số tài khoản, tên chủ tài khoản (Cài đặt → Bán hàng).' };
   let coAnh = false;
-  const anh = await vietqr.taiAnh(vietqr.urlQr(tk, { soTien: d.tong_tien, ma: d.ma }));
+  const anh = await vietqr.taiAnh(vietqr.urlQr(tk, { soTien, ma: d.ma }));
   if (anh) {
     try {
       const fb = layKetNoi({ dien_tap: h.dien_tap });
@@ -34,7 +37,8 @@ async function guiMaChuyenKhoan({ h, d, layKetNoi, khoa }) {
     } catch { /* ảnh lỗi → chỉ tin chữ */ }
   }
   const chu = [
-    cm.cau('ck_thong_tin', { ma: d.ma, ngan_hang: tk.ten_ngan, so_tk: tk.so_tk, ten_tk: tk.ten_tk, so_tien: hienTien(d.tong_tien), noi_dung: vietqr.noiDungCk(d.ma) }),
+    cm.cau(phanThieu ? 'ck_phan_thieu' : 'ck_thong_tin', { ma: d.ma, ngan_hang: tk.ten_ngan, so_tk: tk.so_tk, ten_tk: tk.ten_tk, so_tien: hienTien(soTien), noi_dung: vietqr.noiDungCk(d.ma),
+      da_nhan: hienTien(d.tien?.da_nhan || 0), tong: hienTien(d.tong_tien) }),
     cm.cau(coAnh ? 'ck_co_qr' : 'ck_khong_qr'),
     require('./nghiep-vu/gia-shop').dongTaiKhoan(),
     cm.cau('ck_bao_lai'),
@@ -55,7 +59,18 @@ async function baoDaNhanTien({ d, layKetNoi }) {
   if (d.thanh_toan !== 'chuyen_khoan') return { da_gui: false, ly_do: 'Đơn COD: không báo.' };
   const h = guiThe.hoiThoaiMessenger(d);
   if (!h) return { da_gui: false, ly_do: 'Khách không nhắn Messenger trong 24 giờ qua: không gửi.' };
-  return guiThe.guiTinHeThong({ h, noiDung: cm.cau('ck_da_nhan', { tong: hienTien(d.tong_tien), ma: d.ma }), khoa: `nhan_tien:${d.id}`, layKetNoi, mucDich: 'bao_don', donId: d.id });
+  return guiThe.guiTinHeThong({ h, noiDung: cm.cau('ck_da_nhan', { tong: hienTien(d.tien?.da_nhan || d.tong_tien), ma: d.ma }), khoa: `nhan_tien:${d.id}:${d.tien?.da_nhan || d.tong_tien}`, layKetNoi, mucDich: 'bao_don', donId: d.id });
 }
 
-module.exports = { guiMaChuyenKhoan, baoDaNhanTien };
+/**
+ * F-139: người bấm "Gửi mã phần còn thiếu" (đơn sửa sau khi khách đã chuyển khoản). Trong 24 giờ kể từ tin cuối của khách; ngoài
+ * 24 giờ không gửi được — gọi khách.
+ */
+async function guiQrPhanThieu({ d, layKetNoi }) {
+  if (!d.tien.da_nhan || !d.tien.thu_ho) return { da_gui: false, ly_do: 'Đơn không thiếu tiền.' };
+  const h = guiThe.hoiThoaiMessenger(d);
+  if (!h) return { da_gui: false, ly_do: 'Khách không nhắn Messenger trong 24 giờ qua: gọi khách báo phần còn thiếu.' };
+  return guiMaChuyenKhoan({ h, d, layKetNoi, khoa: `ck_thieu:${d.id}:${d.tien.thu_ho}` });
+}
+
+module.exports = { guiMaChuyenKhoan, baoDaNhanTien, guiQrPhanThieu };

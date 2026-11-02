@@ -17,16 +17,18 @@
 
 ```bash
 sudo useradd -r -m -d /opt/moza-ai-shop moza
-sudo -u moza git clone <địa chỉ kho GitHub riêng tư> /opt/moza-ai-shop
+sudo -u moza git clone https://github.com/nguyenhuy060712-hash/moza-ai-shop.git /opt/moza-ai-shop
 cd /opt/moza-ai-shop
 sudo -u moza npm ci
 sudo -u moza npm test            # phải đạt hết
-sudo -u moza npm run demo        # nạp dữ liệu demo vào data/ (bỏ qua nếu muốn bắt đầu trống)
+sudo -u moza npm run demo        # nạp dữ liệu của shop vào data/: sản phẩm, ảnh, video, kịch bản, Sổ tay, nhạc (bỏ qua nếu muốn bắt đầu trống)
 ```
 
 - **Khóa AI:** không chép `.env` từ laptop qua chat hay git. Sau khi chạy, vào giao diện → Cài đặt → Khóa AI dán khóa (MOZA tự ghi
   vào `.env` trên VPS, quyền chỉ user `moza` đọc được).
-- `data/` (cơ sở dữ liệu, ảnh, video) **không nằm trong git** — sao lưu thư mục này định kỳ.
+- `data/` (cơ sở dữ liệu, ảnh, video) **không nằm trong git** — sao lưu thư mục này định kỳ. Trong git chỉ có bộ `demo/` đã làm sạch
+  (`scripts/tao-demo.js`): không có khách, đơn, tin nhắn, Page Facebook, giọng riêng. **Sau khi nạp, nhập lại ở Cài đặt → Bán hàng:** số điện thoại,
+  địa chỉ, tài khoản nhận tiền, người phụ trách (bộ `demo/` để số mẫu); rồi dán khóa AI, nối Facebook, chọn giọng Mai.
 
 ## 3. Chạy như dịch vụ
 

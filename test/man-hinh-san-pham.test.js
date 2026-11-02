@@ -9,51 +9,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { WebSocketServer } = require('ws');
 const { moCSDLTam, moPhanMem, taoSanPhamMau } = require('./ho-tro');
 const { KetNoiObs, CANH, NGUON, chuoiXacThuc } = require('../server/obs');
 
-/** OBS giả: Hello có xác thực, ghi lại mọi lệnh, trả lời như obs-websocket v5. */
-function obsGia(matKhau = 'bi-mat') {
-  const wss = new WebSocketServer({ port: 0 });
-  const lenh = [];
-  const canh = new Map(); // tên cảnh → [{sourceName, sceneItemId}]
-  let id = 1;
-  const salt = 'muoi';
-  const challenge = 'thach-thuc';
-  wss.on('connection', (ws) => {
-    ws.send(JSON.stringify({ op: 0, d: { obsWebSocketVersion: '5.6.0', obsStudioVersion: '32.2.0', rpcVersion: 1, authentication: { salt, challenge } } }));
-    ws.on('message', (du) => {
-      const m = JSON.parse(String(du));
-      if (m.op === 1) {
-        if (m.d.authentication !== chuoiXacThuc(matKhau, salt, challenge)) { ws.close(4009, 'sai'); return; }
-        ws.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
-        return;
-      }
-      if (m.op !== 6) return;
-      const { requestType: t, requestId, requestData: d } = m.d;
-      lenh.push({ t, d });
-      const tra = (ok, du2 = {}, code = 100) => ws.send(JSON.stringify({ op: 7, d: { requestType: t, requestId, requestStatus: { result: ok, code }, responseData: du2 } }));
-      if (t === 'CreateScene') { if (canh.has(d.sceneName)) return tra(false, {}, 601); canh.set(d.sceneName, []); return tra(true); }
-      if (t === 'CreateInput' || t === 'CreateSceneItem') {
-        const ten = d.inputName || d.sourceName;
-        if (t === 'CreateInput' && [...canh.values()].flat().some((x) => x.sourceName === ten)) return tra(false, {}, 601);
-        const x = { sourceName: ten, sceneItemId: id++ };
-        canh.get(d.sceneName).push(x);
-        return tra(true, { sceneItemId: x.sceneItemId });
-      }
-      if (t === 'GetSceneItemList') return tra(true, { sceneItems: canh.get(d.sceneName) || [] });
-      if (t === 'GetCurrentProgramScene') return tra(true, { sceneName: 'Cảnh 1' });
-      return tra(true);
-    });
-  });
-  const cong = () => wss.address().port;
-  const phatSuKien = (sceneName) => { for (const c of wss.clients) c.send(JSON.stringify({ op: 5, d: { eventType: 'CurrentProgramSceneChanged', eventData: { sceneName } } })); };
-  return { wss, lenh, canh, cong, phatSuKien, dong: () => new Promise((r) => { for (const c of wss.clients) c.terminate(); wss.close(r); }) };
-}
+const { obsGia } = require('./ho-tro-obs'); // HT2: OBS giả dùng chung (docs/16 4.10)
 
 test('nối OBS: xác thực v5, chuyển cảnh, nghe đổi cảnh, tạo 3 cảnh Moza chạy lại được, sai mật khẩu báo rõ', async (t) => {
-  const g = obsGia();
+  const g = obsGia('bi-mat', { phienBan: '32.2.0' });
   t.after(() => g.dong());
   // Chuỗi xác thực theo tài liệu obs-websocket v5.
   const crypto = require('node:crypto');
@@ -166,7 +128,7 @@ test('hai chế độ chuyển cảnh: người dẫn dẫn → gợi ý; Đội
   assert.deepEqual(daChuyen, ['san_pham']);
   assert.equal(mh.canh.goi_y, null);
   t.mock.timers.tick(20000);
-  assert.equal(mh.canh.goi_y?.canh, 'ca_hai', '20 giây trên cảnh Sản phẩm → gợi ý quay lại Cả hai');
+  assert.equal(mh.canh.goi_y?.canh, 'phong', '20 giây trên cảnh Sản phẩm → gợi ý quay lại Phòng live (#171)');
 
   // Người dẫn vừa chọn tay: đổi đoạn trong 20 giây không đè lên.
   mh.chieu({ mau: 'chi_tiet', so: 12 }, { boi: 'nguoi' });
@@ -174,17 +136,24 @@ test('hai chế độ chuyển cảnh: người dẫn dẫn → gợi ý; Đội
   t.mock.timers.tick(21000);
   assert.equal(mh.chieu({ mau: 'gioi_thieu', so: 15 }, { boi: 'tu_dong' }).hien.san_pham.so, 15);
 
-  // Đội AI dẫn: AI chiếu → tự chuyển sang Sản phẩm, 15 giây sau tự về Cả hai.
+  // Đội AI dẫn: AI chiếu ảnh màu khác → khung nhỏ Z3 (Cả hai), 15 giây sau tự về Phòng live (#171).
   live.datCheDo(p.id, { che_do_ai: 'doi' });
   assert.equal(mh.cheDo(), 'tu_chuyen');
-  await mh.chuyenCanh('ca_hai', { boi: 'nguoi' });
+  await mh.chuyenCanh('phong', { boi: 'nguoi' });
   daChuyen.length = 0;
   mh.chieu({ mau: 'anh', so: 12, mau_sac: 'Đen' }, { boi: 'ai' });
   await Promise.resolve();
-  assert.deepEqual(daChuyen, ['san_pham']);
+  assert.deepEqual(daChuyen, ['ca_hai']);
   t.mock.timers.tick(15000);
   await Promise.resolve();
-  assert.deepEqual(daChuyen, ['san_pham', 'ca_hai']);
+  assert.deepEqual(daChuyen, ['ca_hai', 'phong']);
+  // Bảng size (không phải điều mới camera không thấy) → toàn khung Sản phẩm, rồi về Phòng live.
+  mh.chieu({ mau: 'bang_size', so: 12 }, { boi: 'ai' });
+  await Promise.resolve();
+  assert.equal(daChuyen.at(-1), 'san_pham');
+  t.mock.timers.tick(15000);
+  await Promise.resolve();
+  assert.equal(daChuyen.at(-1), 'phong');
 
   // Người dẫn giành lại: bấm Phòng live → hẹn tự về của AI bị hủy.
   mh.chieu({ mau: 'phoi_do', so: 12, so_phoi: 20 }, { boi: 'ai' });
@@ -237,7 +206,7 @@ test('API màn hình, chuyển cảnh mô phỏng khi chưa nối OBS, tải vid
   r = await pm.goi('PUT', `/api/san-pham/${s.san_pham.id}`, { video: [{ tep: v.than.tep, mau: 'trắng' }] });
   assert.equal(r.ma, 200, JSON.stringify(r.than));
   const sp = require('../server/nghiep-vu/san-pham');
-  assert.deepEqual(sp.laySanPham(s.san_pham.id).video, [{ tep: v.than.tep, mau: 'Trắng' }]);
+  assert.deepEqual(sp.laySanPham(s.san_pham.id).video, [{ tep: v.than.tep, mau: 'Trắng', loai: 'khac', co_tieng: false, giay: null }]); // F-156: loại, tiếng, thời lượng mặc định
   const phat = await fetch(`${pm.goc}/api/video/${s.san_pham.id}/${v.than.tep}`, { headers: { Range: 'bytes=0-9' } });
   assert.equal(phat.status, 206);
   r = await pm.goi('POST', '/api/man-hinh/chieu', { mau: 'video', so: 12, mau_sac: 'Trắng' });

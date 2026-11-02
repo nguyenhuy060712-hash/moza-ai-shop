@@ -123,6 +123,7 @@ export function taoBenPhai(ctx) {
           b.nhan.includes('lua_ai') && h('span', { class: 'chip warn' }, 'Cố lừa AI'),
           b.nhan.includes('loi_chuc') && h('span', { class: 'chip info', title: 'Đội AI đọc lời chúc này trước bài hát (Radio)' }, '💌 Lời chúc'),
           b.nhan.includes('chot') && h('span', { class: 'chip accent' }, '🛒 Chốt'),
+          b.nhan.includes('chot_lap') && h('span', { class: 'chip' }, 'Chốt lặp'),
           b.so_doan && h('span', { class: 'chip mute' }, `số ${b.so_doan}`),
           b.tra_loi_luc && h('span', { class: 'chip ok' }, 'Đã trả lời')),
         h('span', { class: 'nd-bl-chu' }, b.noi_dung),

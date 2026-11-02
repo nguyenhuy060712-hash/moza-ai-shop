@@ -80,8 +80,9 @@ r.get('/don/phieu', (req, res) => {
         <div>Địa chỉ: ${esc(d.dia_chi_nhan || '—')}</div></div>
       <table>${d.dong.map((x) => `<tr><td>${esc(x.ten_chup)}</td><td class="so">x${x.so_luong}</td><td class="so">${hienTien(x.don_gia * x.so_luong)}</td></tr>`).join('')}
         <tr><td colspan="2">Phí ship</td><td class="so">${hienTien(d.phi_ship)}</td></tr></table>
-      <div class="thu">${d.thanh_toan === 'cod' && !d.da_nhan_tien_luc ? `Thu hộ (COD): ${hienTien(d.tong_tien)}` : 'Không thu tiền'}</div>
-      ${d.thanh_toan === 'chuyen_khoan' && !d.da_nhan_tien_luc ? '<div class="ghi">Chuyển khoản — shop chưa đánh dấu đã nhận tiền.</div>' : ''}
+      <div class="thu">${d.tien.thu_ho ? `Thu hộ${d.thanh_toan === 'cod' && !d.tien.da_nhan ? ' (COD)' : ''}: ${hienTien(d.tien.thu_ho)}` : 'Không thu tiền'}</div>
+      ${d.tien.da_nhan && d.tien.thu_ho ? `<div class="ghi">Khách đã trả trước ${hienTien(d.tien.da_nhan)} — chỉ thu phần còn thiếu.</div>` : ''}
+      ${d.thanh_toan === 'chuyen_khoan' && !d.tien.da_nhan ? '<div class="ghi">Chuyển khoản — shop chưa đánh dấu đã nhận tiền: bên giao thu hộ cả đơn.</div>' : ''}
       ${d.ghi_chu ? `<div class="ghi">Ghi chú: ${esc(d.ghi_chu)}</div>` : ''}
     </section>`).join('');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -162,11 +163,12 @@ r.get('/don/:id', (req, res) => {
   const d = don.layDon(req.params.id);
   let khach = null;
   if (d.khach_id) { try { khach = kh.layKhach(d.khach_id); } catch { /* hồ sơ đã xóa */ } }
-  if (khach) khach.so_hoan = don.danhSach({ trangThai: 'hoan' }).filter((x) => x.khach_id === khach.id).length;
-  res.json({ don: d, lich_su: don.lichSu(d.id), khach, con_thieu: don.viecConThieu(d),
+  if (khach) khach.so_hoan = don.soHoanCua(d); // F-141
+  res.json({ don: d, lich_su: don.lichSu(d.id), khach, con_thieu: don.viecConThieu(d), so_tien: don.soTien(d.id) /* F-139 */,
     // F-69: MOZA đã nhắc / báo hủy mấy lần, khách có xin dừng nhận tin không; chưa có số mà khách im quá 24 giờ.
     lien_he: require('../nghiep-vu/lien-he').tomTatDon(d), chua_lien_lac: don.chuaLienLacDuoc(d),
     // F-90: đơn gộp — truy ngược hai chiều.
+    so_hoan: don.soHoanCua(d), goi_y_gop: don.goiYGopCungSdt(d), // F-141
     gop_tu: don.donGopVao(d.id), gop_vao: d.gop_vao ? (() => { try { return { id: d.gop_vao, ma: don.layDon(d.gop_vao).ma }; } catch { return null; } })() : null });
 });
 
@@ -249,14 +251,39 @@ r.delete('/cho-hang/:id', (req, res) => { res.json(require('../nghiep-vu/cho-han
 r.post('/don/:id/hoan-tac', (req, res) => res.json(bao(don.hoanTac(req.params.id))));
 r.post('/don/:id/nhan-tien', async (req, res) => {
   const truoc = don.layDon(req.params.id);
-  const d = bao(don.nhanTien(truoc.id));
+  // F-139: số tiền đã nhận (mặc định phần còn thiếu = lần đầu là tổng đơn).
+  const d = bao(don.nhanTien(truoc.id, req.body?.so_tien ?? null, { ghiChu: String(req.body?.ghi_chu || '') }));
   // F-89: chuyển khoản — lần đầu đánh dấu thì báo khách bằng câu mẫu (trong 24 giờ; AI không bao giờ nói câu này).
   let bao_khach = null;
-  if (!truoc.da_nhan_tien_luc && d.thanh_toan === 'chuyen_khoan') {
+  if (truoc.tien.chenh > 0 && d.tien.chenh <= 0 && d.thanh_toan === 'chuyen_khoan') { // F-139: báo khi vừa nhận ĐỦ
     try { bao_khach = await require('../chuyen-khoan').baoDaNhanTien({ d, layKetNoi: require('../dich-vu').dichVu().layKetNoi }); } catch (e) { bao_khach = { da_gui: false, ly_do: e.message }; }
   }
   res.json({ ...d, bao_khach });
 });
+/* F-140: hàng loạt — Đã nhận tiền / Đã giao / Hoàn; dán cột mã vận đơn từ tệp hãng vận chuyển. */
+r.post('/don/hang-loat', (req, res) => {
+  const kq = don.lamNhieu(Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [], String(req.body?.viec || ''));
+  bao(null);
+  res.json({ ket_qua: kq.map(({ id, ok, loi, bo_qua: boQua }) => ({ id, ok, loi, bo_qua: boQua })), ok: kq.filter((x) => x.ok).length, loi: kq.filter((x) => !x.ok).length });
+});
+r.post('/don/ma-van-don', (req, res) => {
+  const kq = don.ganMaVanDonTuChu(String(req.body?.chu || '').slice(0, 2e6), { dienTap: req.body?.dien_tap === true });
+  bao(null);
+  res.json(kq);
+});
+
+/* F-141: người bấm "Gộp 2 đơn?" — đơn này gộp VÀO đơn kia (cũ hơn). */
+r.post('/don/:id/gop', (req, res) => res.json(bao(don.gopDon(req.params.id, String(req.body?.vao_id || ''), { boi: 'nguoi' }))));
+
+/* F-139: sổ tiền — trả lại khách (chỉ ghi), gửi mã QR phần còn thiếu (người bấm), sổ "Đã trả lại khách". */
+r.post('/don/:id/tra-lai', (req, res) => res.json(bao(don.traLai(req.params.id, req.body?.so_tien ?? null, { ghiChu: String(req.body?.ghi_chu || '') }))));
+r.post('/don/:id/gui-qr-thieu', async (req, res) => {
+  const d = don.layDon(req.params.id);
+  let kq;
+  try { kq = await require('../chuyen-khoan').guiQrPhanThieu({ d, layKetNoi: require('../dich-vu').dichVu().layKetNoi }); } catch (e) { kq = { da_gui: false, ly_do: e.message }; }
+  res.json(kq);
+});
+r.get('/so-tra-lai', (req, res) => res.json({ so: don.soTraLai({ dienTap: req.query.dien_tap === '1' }) }));
 r.post('/don/:id/nhan-hoan', (req, res) => res.json(bao(don.nhanHoan(req.params.id))));
 
 /** Đánh dấu "Đã gửi" nhiều đơn một lần (F-57), kèm mã vận đơn từng đơn nếu có. */

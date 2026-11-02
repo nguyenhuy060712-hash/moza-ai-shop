@@ -13,7 +13,6 @@
 
 const sp = require('./san-pham');
 const kho = require('./kho');
-const caiDat = require('./cai-dat');
 const nutBam = require('./nut-bam');
 const cm = require('./cau-mau-khach');
 const { hienTien } = require('./chung');
@@ -48,9 +47,8 @@ function gioChu(iso) {
   return cungNgay ? f({ hour: '2-digit', minute: '2-digit' }) : `${f({ hour: '2-digit', minute: '2-digit' })} ${f({ day: '2-digit', month: '2-digit' })}`;
 }
 
-/** Hạn giữ nói cho khách (#98): chưa bấm, đang live → "hết live + 2 giờ"; còn lại là giờ cụ thể. */
-function hanGiuChu(d, p = null) {
-  if (d.nguon === 'binh_luan_live' && !d.khach_bam_luc && p?.trang_thai === 'dang_live') return `hết live + ${caiDat.banHang().gio_giu_ngan} giờ`;
+/** Hạn giữ nói cho khách: giờ cụ thể ("21:35"). F-143 (#157): trong lúc live người chưa bấm giữ 30 phút — cũng ghi giờ. */
+function hanGiuChu(d) {
   return gioChu(d.giu_den);
 }
 

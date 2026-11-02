@@ -184,5 +184,13 @@
     "lien_tiep": 2,
     "nguong_size": 0.85,
     "size_cach_giay": 30
+  },
+  "dao_dien": {
+    "_ghi_chu": "HT2 F-151 (docs/16 4.5, 4.9, 4.11): nhịp máy đổi hình. Đổi cảnh OBS ≤ 1 lần / doi_canh_toi_thieu_giay; đổi nội dung màn hình sản phẩm ≤ 1 lần / doi_noi_dung_toi_thieu_giay (trừ ưu tiên cao hơn); L3 video mặc thử sau video_tu_chieu_sau_giay; L12 cảnh Cận can_canh_giay; L11 im_lang_binh_chon_giay không bình luận → bình chọn (≤ 2 / buổi theo binh_chon).",
+    "doi_canh_toi_thieu_giay": 8,
+    "doi_noi_dung_toi_thieu_giay": 6,
+    "video_tu_chieu_sau_giay": 25,
+    "can_canh_giay": 12,
+    "im_lang_binh_chon_giay": 90
   }
 }

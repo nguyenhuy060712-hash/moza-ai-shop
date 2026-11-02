@@ -64,7 +64,8 @@ test('cơ sở dữ liệu: nâng cấu trúc, WAL, chỉ thêm bản sửa, sao
     assert.deepEqual([a.quan_ly.nha, a.quan_ly.model, a.quan_ly.muc_suy_nghi, a.quan_ly.model_du_phong], ['openai', 'gpt-6-sol', 'vua', 'gemini-3.8-flash']);
     // Soát sản phẩm (đổi tên từ agent soát cũ): Claude Opus, dự phòng gpt-6-sol.
     assert.deepEqual([a.soat_san_pham.nha, a.soat_san_pham.model, a.soat_san_pham.model_du_phong], ['anthropic', 'claude-opus-5-5', 'gpt-6-sol']);
-    assert.deepEqual([a.soan_kich_ban.nha, a.soan_kich_ban.model, a.soan_kich_ban.model_du_phong], ['openai', 'gpt-6-sol', 'gemini-3.8-flash']);
+    // KB1 (Q1, #161): soạn kịch bản đổi sang gpt-6.1-terra (nâng cấp 026).
+    assert.deepEqual([a.soan_kich_ban.nha, a.soan_kich_ban.model, a.soan_kich_ban.model_du_phong], ['openai', 'gpt-6.1-terra', 'gemini-3.8-flash']);
     // Mọi model mặc định phải có trong danh sách lựa chọn của Cài đặt.
     const { nha } = require('../server/cau-hinh/mac-dinh.json');
     const coTrong = new Set(Object.values(nha).flatMap((n) => n.model));

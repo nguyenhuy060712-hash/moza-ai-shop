@@ -11,7 +11,7 @@ const khoa = require('../khoa');
 const giong = require('../giong');
 const phienban = require('../phienban');
 const tuChay = require('../tu-chay');
-const { saoLuu } = require('../db/ket-noi');
+const saoLuu = require('../sao-luu');
 const { phat } = require('../ws');
 const { LoiNghiepVu } = require('../nghiep-vu/chung');
 
@@ -133,11 +133,49 @@ r.post('/dung-ai', (req, res) => {
 
 /* ---------------- sao lưu ---------------- */
 
+// F-135: bản đủ (cơ sở dữ liệu + ảnh + giọng), chép ra thư mục chọn, giữ 14 bản.
 r.post('/sao-luu', async (req, res) => {
-  const file = await saoLuu();
-  const kq = caiDat.ghiSaoLuu(file);
+  const kq = await saoLuu.saoLuuDayDu({ lyDo: 'tay' });
   phat('trang_thai');
-  res.json({ sao_luu: kq, trang_thai: caiDat.trangThaiSaoLuu() });
+  res.json({ sao_luu: kq.cuoi, chep: kq.chep, trang_thai: caiDat.trangThaiSaoLuu() });
+});
+
+r.get('/sao-luu', (req, res) => {
+  res.json({ trang_thai: caiDat.trangThaiSaoLuu(), ban: saoLuu.danhSach(), goi_y: saoLuu.goiYThuMuc(), giu: saoLuu.GIU });
+});
+
+r.put('/sao-luu/thu-muc', async (req, res) => {
+  const thuMuc = saoLuu.datThuMucNgoai(req.body?.thu_muc ?? null);
+  // Vừa chọn nơi mới: chép ngay bản gần nhất ra đó để chủ shop thấy tệp xuất hiện.
+  const cuoi = caiDat.trangThaiSaoLuu().cuoi;
+  const ban = cuoi?.file && saoLuu.danhSach().find((x) => x.ten === cuoi.file && x.noi === 'may');
+  if (thuMuc && !ban) await saoLuu.saoLuuDayDu({ lyDo: 'tay' });
+  phat('trang_thai');
+  res.json({ thu_muc: thuMuc, trang_thai: caiDat.trangThaiSaoLuu() });
+});
+
+r.post('/sao-luu/chep-lai', async (req, res) => {
+  const cuoi = caiDat.trangThaiSaoLuu().cuoi;
+  if (!cuoi?.file || !saoLuu.danhSach().some((x) => x.ten === cuoi.file && x.noi === 'may')) await saoLuu.saoLuuDayDu({ lyDo: 'tay' });
+  else await saoLuu.chepBanCuoi();
+  phat('trang_thai');
+  res.json({ trang_thai: caiDat.trangThaiSaoLuu() });
+});
+
+r.get('/sao-luu/xem', async (req, res) => {
+  res.json(await saoLuu.xemBan({ ten: req.query.ten, noi: req.query.noi }));
+});
+
+// Khôi phục: kiểm xong thì trả lời trước, rồi khởi động lại phần mềm (trong cùng tiến trình) để thay dữ liệu.
+r.post('/sao-luu/khoi-phuc', async (req, res) => {
+  const kq = await saoLuu.khoiPhuc({ ten: req.body?.ten, noi: req.body?.noi });
+  res.json({ ...kq, khoi_dong_lai: true });
+  setTimeout(() => {
+    saoLuu.khoiDongLai().catch((e) => {
+      console.error('  [khôi phục] khởi động lại lỗi: ' + e.message + ' — tắt hẳn để CHAY PHAN MEM.bat mở lại');
+      process.exit(1);
+    });
+  }, 300);
 });
 
 /* ---------------- giọng ---------------- */

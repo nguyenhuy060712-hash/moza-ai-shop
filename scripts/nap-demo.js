@@ -47,4 +47,5 @@ if (fs.existsSync(db)) {
 fs.copyFileSync(path.join(DEMO, 'moza.db'), db);
 const anh = chepThuMuc(path.join(DEMO, 'anh'), path.join(DICH, 'anh'));
 const video = chepThuMuc(path.join(DEMO, 'video'), path.join(DICH, 'video'));
-console.log(`Đã nạp dữ liệu demo vào ${DICH}: moza.db, ${anh} tệp ảnh, ${video} tệp video. Chạy: npm start`);
+const nhac = chepThuMuc(path.join(DEMO, 'doi-ai'), path.join(DICH, 'doi-ai'));
+console.log(`Đã nạp dữ liệu demo vào ${DICH}: moza.db, ${anh} tệp ảnh, ${video} tệp video, ${nhac} tệp nhạc. Chạy: npm start`);

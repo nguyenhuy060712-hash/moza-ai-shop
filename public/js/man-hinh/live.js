@@ -1,8 +1,11 @@
 // Livestream (SPEC.md mục 8): Phiên live · Kịch bản · Phòng diễn tập.
-// Kịch bản cố ý đơn giản: tên + các đoạn, mỗi đoạn chỉ sản phẩm và lời nhắc (#31, F-37).
+// Kịch bản cố ý đơn giản: tên + các đoạn, mỗi đoạn chỉ sản phẩm và lời nhắc (#31, F-37). KB1: soạn / sửa qua nháp (soan-kich-ban.js).
 
 import { api } from '../api.js';
-import { h, toast, gioPhut, dangLam, hoi } from '../ui.js';
+import { h, toast, gioPhut, dangLam, hoi, phanDuong } from '../ui.js';
+import { veManSoan, roiSoan } from './soan-kich-ban.js';
+import { chonKieuBuoi, veThuVien } from './thu-vien-mau.js';
+import { veLichNgay } from './lich-ngay.js';
 import { chipSp } from './san-pham.js';
 import { veBatDau, veKiemTra, chep, tenDoan } from './bat-dau-live.js';
 import { chipTrangThai, thongTin } from '../trang-thai.js';
@@ -10,20 +13,22 @@ import { tien, usdVnd } from '../dinh-dang.js';
 
 const TAB = [
   { id: 'phien', ten: 'Phiên live' },
+  { id: 'lich', ten: 'Lịch hôm nay' }, // TV2: các phiên của ngày
   { id: 'kich-ban', ten: 'Kịch bản' },
   { id: 'dien-tap', ten: 'Phòng diễn tập' },
 ];
 
 let nghe = null;
-let kb = null; // trạng thái trình soạn kịch bản, để hỏi trước khi rời khi đang sửa dở
+let kb = null; // trạng thái tab Kịch bản (kịch bản đang xem, tiếng làm sẵn)
 
 export function roi() {
   if (nghe) window.removeEventListener('moza:ws', nghe);
   nghe = null;
+  roiSoan(); // KB1: nháp tự lưu — rời màn thì gửi ngay phần đang chờ, không hỏi gì
 }
 
 export function coThayDoi() {
-  return !!kb?.form && JSON.stringify(kb.form) !== JSON.stringify(kb.goc);
+  return false;
 }
 
 function ngheWs(fn) {
@@ -45,6 +50,7 @@ export async function ve(khung) {
     noiDung,
   );
   if (tab === 'kich-ban') return veKichBan(noiDung);
+  if (tab === 'lich') return veLichNgay(noiDung, { ngheWs });
   if (tab === 'dien-tap') return veDienTap(noiDung);
   return vePhien(noiDung);
 }
@@ -235,43 +241,36 @@ function veLichSu(ds) {
 
 /* ================= Kịch bản ================= */
 
+// KB1: soạn bằng AI đi qua nháp ("Soạn kịch bản cùng Mai") — bàn ý, viết nháp, sửa, Duyệt mới thành kịch bản chính thức. Sửa bản
+// chính thức cũng mở một nháp (bản chính thức giữ nguyên tới khi duyệt). "Tạo nhanh" (khung trống, không AI) vẫn tạo thẳng bản chính thức.
+const TEN_BUOC_NHAP = { ban_y: '① Bàn ý', nhap: '② Viết nháp', sua: '③ Sửa cho ưng' };
+
 async function veKichBan(khung) {
-  const [{ kich_ban: ds }, { san_pham: tatCaSp }] = await Promise.all([api.get('/kich-ban'), api.get('/san-pham')]);
-  kb = { ds, sp: tatCaSp, chon: null, form: null, goc: null };
+  const d = phanDuong();
+  if (d[2] === 'nhap' && d[3]) return veManSoan(khung, d[3]);
+  if (d[2] === 'mau') return veThuVien(khung);
+  const [{ kich_ban: ds }, { nhap: dsNhap }] = await Promise.all([api.get('/kich-ban'), api.get('/kich-ban/nhap')]);
+  kb = { ds, chon: d[2] === 'kb' && d[3] ? d[3] : null, coSan: null, eLamSan: null };
   const danhSach = h('div', { class: 'ds' });
   const phai = h('section', { class: 'panel' });
 
-  const nutNhanh = h('button', { class: 'btn', type: 'button' }, 'Tạo nhanh từ các sản phẩm Đang bán');
+  const moNhap = (n) => { location.hash = `#/live/kich-ban/nhap/${n.id}`; };
+  const nutMai = h('button', { class: 'btn primary', type: 'button', title: 'Bàn dàn ý với Mai, Mai viết nháp, sửa cho ưng rồi mới duyệt thành kịch bản' }, '✨ Soạn kịch bản cùng Mai');
+  // TV1: bước 0 "Chọn kiểu buổi" — 3 mẫu gợi ý, hoặc "Không dùng mẫu" như trước.
+  nutMai.addEventListener('click', () => chonKieuBuoi(nutMai));
+  const nutThuVien = h('a', { class: 'btn', href: '#/live/kich-ban/mau', title: 'Các mẫu kịch bản theo kiểu buổi, độ dài, lĩnh vực' }, '📚 Thư viện mẫu');
+  const nutTrong = h('button', { class: 'btn', type: 'button', title: 'Tự viết từ đầu (vẫn nhờ Mai sửa được)' }, '+ Kịch bản trống');
+  nutTrong.addEventListener('click', async () => {
+    try { moNhap((await dangLam(nutTrong, 'Đang tạo…', () => api.post('/kich-ban/nhap', { nguon: 'trong' }))).nhap); } catch (e) { toast(e.message, true); }
+  });
+  const nutNhanh = h('button', { class: 'btn', type: 'button', title: 'Mở đầu + mỗi món Đang bán một đoạn + kết, không AI, thành kịch bản ngay' }, 'Tạo nhanh');
   nutNhanh.addEventListener('click', async () => {
-    if (coThayDoi() && !confirm('Kịch bản đang sửa dở chưa lưu. Bỏ phần đang sửa?')) return;
     try {
       const { kich_ban: moi } = await dangLam(nutNhanh, 'Đang tạo…', () => api.post('/kich-ban/tao-nhanh'));
       toast(`Đã tạo "${moi.ten}"`);
-      kb.form = null;
-      await tai();
-      chon(moi.id);
+      location.hash = `#/live/kich-ban/kb/${moi.id}`;
     } catch (e) { toast(e.message, true); }
   });
-
-  // AI soạn kịch bản (bản 2.5, F-37): mỗi đoạn có "Người dẫn: …" (ý chính để nói) và "Mai: …" (câu Mai nói).
-  // Bản 2.9 (F-45): kiểu "Đội AI dẫn" — thoại của cả đội nhân vật AI như talk show.
-  const soanAi = (nut, kieu) => nut.addEventListener('click', async () => {
-    if (coThayDoi() && !confirm('Kịch bản đang sửa dở chưa lưu. Bỏ phần đang sửa?')) return;
-    try {
-      const { kich_ban: moi } = await dangLam(nut, 'AI đang soạn (khoảng 1 phút)…', () => api.post('/kich-ban/soan-ai', { kieu }));
-      toast(`Đã soạn "${moi.ten}" — ${moi.doan.length} đoạn. Đọc lại, sửa chỗ nào chưa ưng rồi Lưu.${kieu !== 'mai' ? ' Bấm ▶ Nghe ở từng đoạn để nghe đội AI đọc.' : ''}`);
-      kb.form = null;
-      await tai();
-      chon(moi.id);
-    } catch (e) { toast(e.message, true); }
-  });
-  const nutAi = h('button', { class: 'btn primary', type: 'button', title: 'AI viết lời dẫn cho từng sản phẩm và câu Mai nói, giá lấy đúng từ thẻ sản phẩm' }, '✨ AI soạn kịch bản');
-  soanAi(nutAi, 'mai');
-  const nutAiDoi = h('button', { class: 'btn primary', type: 'button', title: 'AI viết thoại cho cả đội AI (nhiều giọng nam nữ) như talk show: hỏi đáp, đối đáp, cười đùa' }, '✨ AI soạn cho Đội AI dẫn');
-  soanAi(nutAiDoi, 'doi');
-  // #74, F-49: Radio của shop — đội AI dẫn kiểu đài phát thanh, có lời chúc và bài hát.
-  const nutAiRadio = h('button', { class: 'btn primary', type: 'button', title: 'Đội AI dẫn kiểu đài phát thanh: báo giờ, điểm tin hàng mới, hỏi đáp size ship, góc phối đồ, lời chúc và bài hát xen giữa' }, '✨ AI soạn Radio');
-  soanAi(nutAiRadio, 'radio');
 
   // Tiến độ "Làm sẵn tiếng cả kịch bản" (bản 2.9, F-45) báo qua /ws.
   ngheWs((m) => {
@@ -283,65 +282,36 @@ async function veKichBan(khung) {
     const phut = Math.floor(m.giay / 60);
     kb.eLamSan.textContent = `Xong: ${phut ? `${phut} phút ` : ''}${m.giay % 60} giây tiếng; làm mới ${m.lam_moi} phần, dùng lại ${m.dung_lai} phần; `
       + `${usdVnd(m.chi_phi_usd)}.${m.loi?.length ? ` Lỗi ${m.loi.length} đoạn: ${m.loi[0].thong_diep}` : ''}`;
-    taiCoSan().then(veSoan).catch(() => {});
   });
 
   khung.replaceChildren(
     h('div', { class: 'viewbar' },
-      h('p', { class: 'hint grow' }, 'Kịch bản là thứ tự các đoạn bạn sẽ nói. Mỗi đoạn chọn sản phẩm (hoặc để trống cho đoạn chung) và ghi lời nhắc. '
-        + 'Trong lời nhắc, dòng "Mai: …" là câu Mai nói khi bạn chuyển tới đoạn đó; phần còn lại là ý chính cho bạn. '
-        + 'Kịch bản Đội AI dẫn: mỗi dòng "Tên: (cách nói) lời" là một lượt nói của nhân vật AI. '
-        + 'Kịch bản Radio: dòng "[Bài hát]" là chỗ đội đọc lời chúc của người xem rồi phát một bài hát.'),
-      nutAi,
-      nutAiDoi,
-      nutAiRadio,
-      nutNhanh,
-      h('button', { class: 'btn primary', type: 'button', onclick: () => chon('moi') }, '+ Kịch bản mới')),
+      h('p', { class: 'hint grow' }, 'Kịch bản là thứ tự các đoạn bạn sẽ nói. Soạn cùng Mai: bàn dàn ý, Mai viết nháp, bạn sửa cho ưng rồi Duyệt — '
+        + 'chỉ kịch bản chính thức mới chọn được khi bắt đầu live hay buổi tập.'),
+      nutMai, nutThuVien, nutTrong, nutNhanh),
     h('div', { class: 'hai-cot' }, h('section', { class: 'panel' }, danhSach), phai),
   );
 
-  async function tai() {
-    kb.ds = (await api.get('/kich-ban')).kich_ban;
-    veDs();
-  }
-
   function veDs() {
-    if (!kb.ds.length) {
-      danhSach.replaceChildren(h('div', { class: 'empty' }, 'Chưa có kịch bản nào.'));
-      return;
+    const nhom = (ten) => h('p', { class: 'ds-nhom' }, ten);
+    const muc = [];
+    if (dsNhap.length) {
+      muc.push(nhom('Nháp đang bàn'), ...dsNhap.map((n) => h('button', { type: 'button', onclick: () => moNhap(n) },
+        h('span', { class: 'dong1' }, h('b', {}, n.ten), h('span', { class: 'chip warn' }, 'Nháp')),
+        h('span', { class: 'dong3' }, `${TEN_BUOC_NHAP[n.buoc] || ''} · sửa ${gioPhut(n.sua_luc)}${n.kich_ban_id ? ' · đang sửa một bản chính thức' : ''}`))));
     }
-    danhSach.replaceChildren(...kb.ds.map((k) => h('button', {
-      type: 'button', 'aria-current': String(kb.chon === k.id), onclick: () => chon(k.id),
-    },
-    h('span', { class: 'dong1' }, h('b', {}, k.ten)),
-    h('span', { class: 'dong2' }, k.doan.map((d) => (d.san_pham ? `Số ${d.san_pham.so}` : 'Đoạn chung')).join(' → ')),
-    h('span', { class: 'dong3' }, `${k.doan.length} đoạn · sửa ${gioPhut(k.sua_luc)}`))));
-  }
-
-  function chon(id) {
-    if (kb.form && id !== kb.chon && coThayDoi() && !confirm('Kịch bản đang sửa dở chưa lưu. Bỏ phần đang sửa?')) return;
-    kb.chon = id;
-    const k = kb.ds.find((x) => x.id === id);
-    kb.goc = id === 'moi'
-      ? { ten: '', doan: [{ san_pham_id: null, loi_nhac: 'Mở đầu: chào cả nhà, giới thiệu shop và cách chốt đơn.' }] }
-      : { ten: k.ten, doan: k.doan.map((d) => ({ san_pham_id: d.san_pham_id, loi_nhac: d.loi_nhac })) };
-    kb.form = structuredClone(kb.goc);
-    kb.coSan = null;
-    veDs();
-    veSoan();
-    // Đoạn nào là thoại của đội AI, đã có tiếng sẵn chưa (bản 2.9, F-45): hiện nút ▶ Nghe, Làm sẵn tiếng.
-    taiCoSan().then(() => { if (kb?.chon === id && kb.coSan?.la_thoai?.some(Boolean)) veSoan(); }).catch(() => {});
-  }
-
-  async function taiCoSan() {
-    if (!kb?.chon || kb.chon === 'moi') return;
-    kb.coSan = await api.get(`/doi-ai/co-san?kich_ban_id=${encodeURIComponent(kb.chon)}`);
+    muc.push(nhom('Kịch bản chính thức'));
+    if (!kb.ds.length) muc.push(h('div', { class: 'empty' }, 'Chưa có kịch bản chính thức nào.'));
+    muc.push(...kb.ds.map((k) => h('button', { type: 'button', 'aria-current': String(kb.chon === k.id), onclick: () => { location.hash = `#/live/kich-ban/kb/${k.id}`; } },
+      h('span', { class: 'dong1' }, h('b', {}, k.ten)),
+      h('span', { class: 'dong2' }, k.doan.map((x) => (x.san_pham ? `Số ${x.san_pham.so}` : 'Đoạn chung')).join(' → ')),
+      h('span', { class: 'dong3' }, `${k.doan.length} đoạn · sửa ${gioPhut(k.sua_luc)}`))));
+    danhSach.replaceChildren(...muc);
   }
 
   // Nghe đội AI đọc một đoạn: làm tiếng nếu chưa có (Google, vài trăm đồng), rồi phát lần lượt các phần.
   let tiengDangPhat = null;
   async function ngheDoan(nut, i) {
-    if (coThayDoi()) return toast('Lưu kịch bản trước rồi mới nghe (đội AI đọc bản đã lưu).', true);
     try {
       const kq = await dangLam(nut, 'Đang làm tiếng…', () => api.post('/doi-ai/tieng', { kich_ban_id: kb.chon, doan: i }));
       if (kq.bo_cau?.length) toast(`Bỏ ${kq.bo_cau.length} câu vì có số không thấy trong thẻ sản phẩm: ${kq.bo_cau.map((b) => b.so.join(', ')).join('; ')}`, true);
@@ -358,93 +328,74 @@ async function veKichBan(khung) {
     } catch (e) { toast(e.message, true); }
   }
 
-  function veSoan() {
-    if (!kb.form) {
-      phai.replaceChildren(h('div', { class: 'empty' }, 'Chọn một kịch bản bên trái để sửa, hoặc tạo kịch bản mới.'));
+  /** Xem một kịch bản chính thức: đọc từng đoạn; sửa (kể cả sửa tay) đi qua nháp — Q3. */
+  async function veXem() {
+    const k = kb.ds.find((x) => x.id === kb.chon);
+    if (!k) {
+      phai.replaceChildren(h('div', { class: 'empty' }, 'Chọn một kịch bản bên trái để xem, hoặc bấm "✨ Soạn kịch bản cùng Mai".'));
       return;
     }
-    const moi = kb.chon === 'moi';
-    const loi = h('p', { class: 'loi', role: 'alert' });
-    const oTen = h('input', { type: 'text', value: kb.form.ten, maxlength: 100, placeholder: 'VD: Live sáng thứ 2' });
-    oTen.addEventListener('input', () => { kb.form.ten = oTen.value; });
-
-    const dangBan = kb.sp.filter((t) => t.trang_thai === 'dang_ban');
-    const dsDoan = h('ol', { class: 'doan-soan' });
-    const veDoan = () => dsDoan.replaceChildren(...kb.form.doan.map((d, i) => {
-      const tinDaChon = kb.sp.find((t) => t.id === d.san_pham_id);
-      const luaChon = [...dangBan];
-      if (tinDaChon && tinDaChon.trang_thai !== 'dang_ban') luaChon.push(tinDaChon);
-      const oTin = h('select', { 'aria-label': `Sản phẩm đoạn ${i + 1}` },
-        h('option', { value: '' }, '— Đoạn chung (không gắn sản phẩm) —'),
-        luaChon.map((t) => h('option', { value: t.id, selected: t.id === d.san_pham_id },
-          `${t.ten_day_du}${t.trang_thai !== 'dang_ban' ? ' (không Đang bán)' : ''}`)));
-      oTin.value = d.san_pham_id || '';
-      oTin.addEventListener('change', () => { d.san_pham_id = oTin.value || null; veDoan(); });
-      // Thoại của đội AI nhiều dòng (bản 2.9): ô cao theo số dòng, tối đa 12.
-      const oNhac = h('textarea', { rows: Math.min(12, Math.max(2, (d.loi_nhac.match(/\n/g) || []).length + 1)), maxlength: 4000, placeholder: d.san_pham_id ? 'Lời nhắc (không bắt buộc)' : 'Lời nhắc: đoạn này nói gì' });
-      oNhac.value = d.loi_nhac;
-      oNhac.addEventListener('input', () => { d.loi_nhac = oNhac.value; });
-      const doi = (tu, den) => { const [x] = kb.form.doan.splice(tu, 1); kb.form.doan.splice(den, 0, x); veDoan(); };
-      const laThoai = !moi && !!kb.coSan?.la_thoai?.[i];
-      const nutNghe = laThoai && h('button', { class: 'btn small', type: 'button',
-        title: kb.coSan.co_san[i] ? 'Nghe đội AI đọc đoạn này (đã có tiếng sẵn)' : 'Nghe đội AI đọc đoạn này (làm tiếng khoảng 10–30 giây, tốn vài trăm đồng)' },
-      kb.coSan.co_san[i] ? '▶ Nghe ✓' : '▶ Nghe');
-      if (nutNghe) nutNghe.addEventListener('click', () => ngheDoan(nutNghe, i));
-      return h('li', {},
-        h('span', { class: 'so' }, String(i + 1)),
-        h('div', { class: 'doan-o' }, oTin, oNhac,
-          tinDaChon && tinDaChon.trang_thai !== 'dang_ban' && h('p', { class: 'canh' }, `${tinDaChon.ten_day_du} không "Đang bán": không bắt đầu live được với đoạn này.`)),
-        h('div', { class: 'doan-nut' }, nutNghe,
-          h('button', { class: 'btn small', type: 'button', title: 'Lên', disabled: i === 0, onclick: () => doi(i, i - 1) }, '↑'),
-          h('button', { class: 'btn small', type: 'button', title: 'Xuống', disabled: i === kb.form.doan.length - 1, onclick: () => doi(i, i + 1) }, '↓'),
-          h('button', { class: 'btn small danger', type: 'button', title: 'Xóa đoạn', disabled: kb.form.doan.length === 1,
-            onclick: () => { kb.form.doan.splice(i, 1); veDoan(); } }, '✕')));
-    }));
-    veDoan();
-
-    const nutLuu = h('button', { class: 'btn primary', type: 'submit' }, moi ? 'Tạo kịch bản' : 'Lưu');
-    // Làm sẵn tiếng cả kịch bản Đội AI dẫn (bản 2.9, F-45): chạy nền, tiến độ hiện ở dòng dưới.
-    const coThoai = !moi && kb.coSan?.la_thoai?.some(Boolean);
+    try { kb.coSan = await api.get(`/doi-ai/co-san?kich_ban_id=${encodeURIComponent(k.id)}`); } catch { kb.coSan = null; }
+    const { ban_cu: banCu } = await api.get(`/kich-ban/${k.id}/ban-cu`).catch(() => ({ ban_cu: [] }));
+    const suaQuaNhap = async (e) => {
+      try { moNhap((await dangLam(e.currentTarget, 'Đang mở…', () => api.post('/kich-ban/nhap', { kich_ban_id: k.id }))).nhap); } catch (er) { toast(er.message, true); }
+    };
+    const coThoai = !!kb.coSan?.la_thoai?.some(Boolean);
     kb.eLamSan = h('p', { class: 'hint', role: 'status' });
     const nutLamSan = coThoai && h('button', { class: 'btn', type: 'button', title: 'Làm tiếng mọi đoạn trước buổi live: lúc live không phải chờ, chữ và giọng không đổi thì dùng lại' }, '🎙 Làm sẵn tiếng cả kịch bản');
     if (nutLamSan) {
       nutLamSan.addEventListener('click', async () => {
-        if (coThayDoi()) return toast('Lưu kịch bản trước rồi mới làm tiếng.', true);
         try {
-          const kq = await dangLam(nutLamSan, 'Đang gửi…', () => api.post('/doi-ai/lam-san', { kich_ban_id: kb.chon }));
+          const kq = await dangLam(nutLamSan, 'Đang gửi…', () => api.post('/doi-ai/lam-san', { kich_ban_id: k.id }));
           kb.eLamSan.textContent = `Đang làm tiếng ${kq.tong} đoạn… (mỗi đoạn khoảng 10–30 giây)`;
         } catch (e) { toast(e.message, true); }
       });
     }
-    const form = h('form', { class: 'body' },
-      h('label', { class: 'field' }, h('span', {}, 'Tên kịch bản'), oTen),
-      h('div', { class: 'field' }, h('span', {}, 'Các đoạn'), dsDoan,
-        h('button', { class: 'btn small', type: 'button', onclick: () => { kb.form.doan.push({ san_pham_id: null, loi_nhac: '' }); veDoan(); } }, '+ Thêm đoạn')),
-      loi,
-      h('div', { class: 'nutbam' }, nutLuu,
-        h('button', { class: 'btn', type: 'button', onclick: () => { kb.form = structuredClone(kb.goc); veSoan(); } }, 'Hủy thay đổi'),
-        nutLamSan),
-      coThoai && kb.eLamSan);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      loi.textContent = '';
-      try {
-        const { kich_ban: k } = await dangLam(nutLuu, 'Đang lưu…',
-          () => (moi ? api.post('/kich-ban', kb.form) : api.put(`/kich-ban/${kb.chon}`, kb.form)));
-        kb.goc = structuredClone(kb.form);
-        toast(`Đã lưu kịch bản "${k.ten}"`);
-        await tai();
-        kb.form = null;
-        chon(k.id);
-      } catch (loiGoi) { loi.textContent = loiGoi.message; }
-    });
-
-    phai.replaceChildren(h('header', {}, h('h2', {}, moi ? 'Kịch bản mới' : kb.form.ten || 'Kịch bản')), form);
-    if (moi) oTen.focus();
+    const dsDoan = h('ol', { class: 'doan-soan' }, k.doan.map((x, i) => {
+      const nutNghe = kb.coSan?.la_thoai?.[i] && h('button', { class: 'btn small', type: 'button',
+        title: kb.coSan.co_san[i] ? 'Nghe đội AI đọc đoạn này (đã có tiếng sẵn)' : 'Nghe đội AI đọc đoạn này (làm tiếng khoảng 10–30 giây, tốn vài trăm đồng)' },
+      kb.coSan.co_san[i] ? '▶ Nghe ✓' : '▶ Nghe');
+      if (nutNghe) nutNghe.addEventListener('click', () => ngheDoan(nutNghe, i));
+      return h('li', {}, h('span', { class: 'so' }, String(i + 1)),
+        h('div', { class: 'doan-o' }, h('b', {}, x.san_pham ? `Số ${x.san_pham.so} · ${x.san_pham.ten}` : 'Đoạn chung'),
+          h('div', { class: 'soan-chu' }, x.loi_nhac || h('span', { class: 'muted' }, '(chưa có lời — người dẫn tự nói theo thẻ sản phẩm)')),
+          x.san_pham && x.san_pham.trang_thai !== 'dang_ban' ? h('p', { class: 'canh' }, `${x.san_pham.ten_day_du} không "Đang bán": không bắt đầu live được với đoạn này.`) : ''),
+        h('div', { class: 'doan-nut' }, nutNghe));
+    }));
+    const vungCu = h('div', {});
+    const nutCu = banCu.length ? h('button', { class: 'btn small', type: 'button', onclick: () => {
+      vungCu.replaceChildren(h('ul', { class: 'soan-nho' }, banCu.map((b) => h('li', {}, `${gioPhut(b.luc)} · ${b.ten} · ${b.so_doan} đoạn `,
+        h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
+          try { moNhap((await dangLam(e.currentTarget, 'Đang mở…', () => api.post(`/kich-ban/ban-cu/${b.id}/mo`))).nhap); } catch (er) { toast(er.message, true); }
+        } }, 'Mở lại bản này')))));
+    } }, `Bản cũ (${banCu.length})`) : '';
+    phai.replaceChildren(
+      h('header', {}, h('h2', {}, k.ten), h('span', { class: 'chip ok' }, 'Chính thức'), h('span', { class: 'grow' }),
+        h('p', {}, 'Sửa mở một nháp: bản chính thức giữ nguyên tới khi bạn bấm Duyệt.')),
+      h('div', { class: 'body' },
+        h('div', { class: 'nutbam' },
+          h('button', { class: 'btn primary', type: 'button', onclick: suaQuaNhap, title: 'Mở nháp từ bản này: nói với Mai hoặc sửa tay' }, '💬 Bàn sửa với Mai'),
+          h('button', { class: 'btn', type: 'button', onclick: suaQuaNhap, title: 'Mở nháp từ bản này để sửa chữ (không gọi AI)' }, '✏ Sửa tay'),
+          nutLamSan, nutCu, nutLuuMau(k)),
+        coThoai && kb.eLamSan, vungCu, dsDoan));
   }
 
   veDs();
-  veSoan();
+  await veXem();
+}
+
+/** TV1: "Lưu làm mẫu" — rút khung nhịp của kịch bản đã duyệt thành mẫu của shop (không gọi AI). */
+function nutLuuMau(k) {
+  const nut = h('button', { class: 'btn', type: 'button', title: 'Giữ thứ tự nhịp + hình của kịch bản này làm mẫu để soạn buổi sau (không giữ lời riêng từng món)' }, '📚 Lưu làm mẫu');
+  nut.addEventListener('click', async () => {
+    const tl = await hoi({ tieuDe: 'Lưu làm mẫu', noiDung: 'Mẫu giữ thứ tự nhịp và hình chiếu của kịch bản này, không giữ lời riêng từng món.', nhan: 'Lưu mẫu', coLyDo: true, nhanLyDo: 'Tên mẫu', macDinh: `Mẫu của shop · ${k.ten}`.slice(0, 80) });
+    if (!tl) return;
+    try {
+      const { mau } = await dangLam(nut, 'Đang lưu…', () => api.post(`/kich-ban/${k.id}/luu-mau`, { ten: tl.ly_do }));
+      toast(`Đã lưu mẫu "${mau.ten}" — có trong Thư viện mẫu`);
+    } catch (e) { toast(e.message, true); }
+  });
+  return nut;
 }
 
 /* ================= Phòng diễn tập ================= */
@@ -502,20 +453,24 @@ async function veDienTap(khung) {
     const cheDoNoi = oCheDo('noi', 'Mai nói — bạn dẫn, Mai trả lời bằng tiếng (khoảng 1.300 đồng mỗi phút)', false);
     const cheDoGoiY = oCheDo('goi_y', 'Chỉ gợi ý — trả lời bằng chữ trên màn hình (gần như không tốn tiền)', false);
     const oXemGia = h('input', { type: 'checkbox', checked: true });
-    // Chọn kịch bản cho buổi tập: mặc định để MOZA tự chọn (AI soạn nếu cần), hoặc chọn đúng một kịch bản đã lưu.
+    // Chọn kịch bản cho buổi tập: mặc định để MOZA tự chọn (chưa có thì kịch bản nhanh), hoặc chọn đúng một kịch bản đã lưu.
     const oKichBan = h('select', { 'aria-label': 'Kịch bản buổi tập' },
-      h('option', { value: '' }, 'Tự chọn — kịch bản gần nhất có đủ các món, chưa có thì AI soạn mới'),
+      h('option', { value: '' }, 'Tự chọn — kịch bản gần nhất có đủ các món, chưa có thì kịch bản nhanh (không lời)'),
       ...dsKbLive.map((k) => h('option', { value: k.id }, `${k.ten} · ${k.doan.length} đoạn`)));
     const nutBatDau = h('button', { class: 'btn primary', type: 'button', disabled: !coTin }, '▶ Bắt đầu tập');
     nutBatDau.addEventListener('click', async () => {
       const cheDo = tapNhanh.querySelector('input[name="tap-che-do"]:checked')?.value || 'dan';
       try {
-        const kq = await dangLam(nutBatDau, oKichBan.value ? 'Đang mở buổi tập…' : 'Đang chuẩn bị (AI soạn kịch bản nếu cần, khoảng 1 phút)…',
+        const kq = await dangLam(nutBatDau, oKichBan.value ? 'Đang mở buổi tập…' : 'Đang chuẩn bị…',
           () => api.post('/dien-tap/bat-dau-nhanh', { che_do_ai: cheDo, nguoi_xem_gia: oXemGia.checked, ...(oKichBan.value ? { kich_ban_id: oKichBan.value } : {}) }));
         if (kq.canh_bao) toast(kq.canh_bao, true);
         // Live bắt đầu thì app tự chuyển sang Màn hình người dẫn; chưa chuyển sau 3 giây thì tự mở.
         setTimeout(() => { if (location.hash.startsWith('#/live')) location.hash = '#/nguoi-dan'; }, 3000);
-      } catch (e) { toast(e.message, true); }
+      } catch (e) {
+        toast(e.message, true);
+        // KB1 (Q2): Đội AI dẫn chưa có kịch bản đã duyệt → mở thẳng màn soạn cùng Mai.
+        if (e.ma === 'CHUA_CO_KICH_BAN_DOI') location.hash = '#/live/kich-ban';
+      }
     });
     tapNhanh.replaceChildren(
       coTin
@@ -526,8 +481,8 @@ async function veDienTap(khung) {
       h('div', { class: 'cot' }, cheDoDoi, cheDoDan, cheDoNoi, cheDoGoiY),
       h('label', { class: 'chon-o' }, oXemGia, ' Có người xem giả bình luận, hỏi han (AI đóng vai, tốn rất ít)'),
       h('div', { class: 'nutbam' }, nutBatDau),
-      h('p', { class: 'hint' }, 'Chọn một kịch bản đã lưu (ví dụ buổi live rau) hoặc để "Tự chọn": MOZA lấy kịch bản gần nhất có đủ các sản phẩm, chưa có thì AI soạn mới. Phiên diễn tập và live giả tự mở, Màn hình người dẫn tự hiện (bấm "Bật loa" nếu thấy nút đó). '
-        + '"Đội AI dẫn": lần đầu AI soạn kịch bản đội (khoảng 1 phút); đội tự mở màn, tự sang đoạn, trả lời người xem bằng 2 giọng; bạn nói xen thì đội ngừng, gọi "Mai ơi" để hỏi. '
+      h('p', { class: 'hint' }, 'Chọn một kịch bản đã lưu (ví dụ buổi live rau) hoặc để "Tự chọn": MOZA lấy kịch bản gần nhất có đủ các sản phẩm, chưa có thì dùng kịch bản nhanh (không lời — muốn có lời thì Soạn kịch bản cùng Mai và duyệt trước). Phiên diễn tập và live giả tự mở, Màn hình người dẫn tự hiện (bấm "Bật loa" nếu thấy nút đó). '
+        + '"Đội AI dẫn": cần một kịch bản Đội AI đã duyệt (Kịch bản → Soạn kịch bản cùng Mai); đội tự mở màn, tự sang đoạn, trả lời người xem bằng 2 giọng; bạn nói xen thì đội ngừng, gọi "Mai ơi" để hỏi. '
         + '"Mai dẫn chính": Mai mở màn ngay, tự đi hết kịch bản; bạn muốn nói thì cứ nói (hoặc bấm "Nói xen" ở thanh Tập), Mai đáp rồi dẫn tiếp; phím cách để Mai thôi dẫn. '
         + '"Mai nói": bạn đọc ý chính của đoạn rồi bấm → sang đoạn sau, Mai nói phần của Mai. Người xem giả sẽ hỏi, Mai trả lời. Không có gì ra Facebook thật.'));
   };
@@ -542,16 +497,31 @@ async function veDienTap(khung) {
   nutHong.addEventListener('click', async () => {
     try { trangThai = await api.post('/dien-tap/hong-luong', { bat: !trangThai.luong_hong }); veLive(); } catch (e) { toast(e.message, true); }
   });
+  // VH1: giả điện thoại rớt mạng (Facebook không thấy live) và luồng bình luận treo im.
+  const nutMat = h('button', { class: 'btn small', type: 'button', title: 'Thử khi điện thoại rớt mạng: MOZA chờ 90 giây, chưa kết thúc buổi' });
+  nutMat.addEventListener('click', async () => {
+    try { trangThai = await api.post('/dien-tap/mat-tin-hieu', { bat: !trangThai.mat_tin_hieu }); veLive(); } catch (e) { toast(e.message, true); }
+  });
+  const nutTreo = h('button', { class: 'btn small', type: 'button', title: 'Thử khi luồng bình luận im lặng: 30 giây sau MOZA tự chuyển sang hỏi Facebook 3 giây một lần' });
+  nutTreo.addEventListener('click', async () => {
+    try { trangThai = await api.post('/dien-tap/treo-luong', { bat: !trangThai.luong_treo }); veLive(); } catch (e) { toast(e.message, true); }
+  });
   const veLive = () => {
     nutLive2.hidden = !trangThai.dang_phat || trangThai.so_live >= 2;
     nutHong.hidden = !trangThai.dang_phat;
     nutHong.textContent = trangThai.luong_hong ? 'Sửa luồng bình luận' : 'Làm hỏng luồng bình luận';
     nutHong.title = 'Thử khi luồng bình luận trực tiếp hỏng: MOZA phải tự chuyển sang hỏi Facebook 3 giây một lần';
+    nutMat.hidden = !trangThai.dang_phat;
+    nutMat.textContent = trangThai.mat_tin_hieu ? 'Có lại tín hiệu' : 'Giả mất tín hiệu live';
+    nutTreo.hidden = !trangThai.dang_phat;
+    nutTreo.textContent = trangThai.luong_treo ? 'Hết treo luồng' : 'Giả luồng bình luận treo';
     trangThaiLive.replaceChildren(...[
       trangThai.dang_phat ? h('span', { class: 'chip bad' }, `● Live giả đang phát${trangThai.so_live > 1 ? ` (${trangThai.so_live} live)` : ''}`)
         : h('span', { class: 'chip mute' }, 'Chưa phát live giả'),
       trangThai.luong_hong && h('span', { class: 'chip warn' }, 'Luồng bình luận đang hỏng'),
-      nutLive, nutLive2, nutHong,
+      trangThai.mat_tin_hieu && h('span', { class: 'chip warn' }, 'Facebook đang không thấy live'),
+      trangThai.luong_treo && h('span', { class: 'chip warn' }, 'Luồng bình luận đang treo'),
+      nutLive, nutLive2, nutHong, nutMat, nutTreo,
     ].filter(Boolean));
     nutLive.textContent = trangThai.dang_phat ? 'Kết thúc live giả' : 'Bắt đầu live giả';
     nutLive.className = trangThai.dang_phat ? 'btn danger' : 'btn primary';
@@ -909,6 +879,7 @@ export function veMotBinhLuan(b) {
     h('span', { class: 'dong1' }, h('b', {}, b.ten),
       b.nhan.includes('cau_hoi') && h('span', { class: 'chip info' }, 'Câu hỏi'),
       b.nhan.includes('chot') && h('span', { class: 'chip accent' }, b.xu_ly === 'da_chot' ? '🛒 Đã chốt' : '🛒 Chốt'),
+      b.nhan.includes('chot_lap') && h('span', { class: 'chip', title: 'Khách chốt lại món đã giữ — máy không cộng thêm' }, 'Chốt lặp'),
       b.nhan.includes('thong_tin_ca_nhan') && h('span', { class: 'chip bad' }, b.da_an ? 'Đã ẩn · chờ Tư vấn viên' : 'Lộ SĐT'),
       b.nhan.includes('spam') && h('span', { class: 'chip mute' }, 'Spam'),
       b.nhan.includes('xuc_pham') && h('span', { class: 'chip bad' }, 'Xúc phạm'),

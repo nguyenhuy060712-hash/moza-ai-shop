@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/font/phong.css"> <!-- phông trong máy, không cần mạng -->
+<title>Moza · Khung ảnh</title>
+<!--
+  Khung ảnh nhỏ Z3 ở cảnh "Cả hai" (#171, bản vẽ docs/thiet-ke-obs/11-gon-mau-khac.png). OBS lấy trang này làm nguồn "Moza · Khung ảnh":
+  dọc 712×1268 thu 0,5 đặt ở (700, 380); ngang 1160×652 ở (40, 100) — server/obs.js taoCanhMoza.
+  CHỈ ảnh / video đang chiếu phủ kín khung (cover), viền trắng bo góc, số món góc trên trái, màu góc dưới trái. Không chữ nào khác —
+  tên, giá, cách chốt do thẻ món của Thanh chữ lo. Nền ngoài góc bo trong suốt (thấy camera). Nghe /ws?kenh=obs (chỉ `mhsp.hien`).
+-->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif; }
+  #khung { position: absolute; inset: 0; border: 10px solid #fff; border-radius: 48px; overflow: hidden; background: #ece6e2; display: none; }
+  #khung.hien { display: block; }
+  #khung img, #khung video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #so { position: absolute; left: 24px; top: 24px; background: #e8505b; color: #fff; font-size: 60px; font-weight: 700; padding: 8px 28px; border-radius: 24px; }
+  #mau { position: absolute; left: 24px; bottom: 24px; background: rgba(22,15,13,.84); color: #fff; font-size: 48px; font-weight: 700; padding: 12px 28px; border-radius: 24px; }
+  #so:empty, #mau:empty { display: none; }
+</style>
+</head>
+<body>
+<div id="khung"><div id="hinh"></div><span id="so"></span><span id="mau"></span></div>
+<script>
+'use strict';
+(() => {
+  const khung = document.getElementById('khung');
+  const hinh = document.getElementById('hinh');
+  const XEM_TRUOC = new URLSearchParams(location.search).get('xem_truoc') === '1';
+  let khoaCu = '';
+  let videoDang = null;
+
+  /** Hình đang chiếu → { url, video?, mau } (chỉ dữ liệu thật của `mhsp.hien`). */
+  function chon(h) {
+    const s = h?.san_pham;
+    if (!s) return null;
+    if (h.mau === 'video' && h.video?.url) return { url: h.video.url, video: h.video, mau: h.video.mau ? `Màu ${h.video.mau.toLowerCase()}` : '' };
+    if (h.mau === 'khach_mac' && h.anh_khach?.[0]) return { url: h.anh_khach[0].url, mau: 'Khách mặc thật' };
+    if (h.mau === 'anh' && h.anh_chon?.[0]) return { url: h.anh_chon[0].url, mau: h.mau_sac ? `Màu ${h.mau_sac.toLowerCase()}` : '' };
+    return s.anh?.[0]?.url ? { url: s.anh[0].url, mau: '' } : null;
+  }
+
+  function hien(h) {
+    const c = chon(h);
+    const khoa = JSON.stringify([c?.url, h?.san_pham?.so, h?.mau === 'video' ? h.luc_chieu : null]);
+    if (khoa === khoaCu) return; // chỉ còn hàng đổi: không vẽ lại (video không chạy lại)
+    khoaCu = khoa;
+    videoDang = null;
+    if (!c) { khung.classList.remove('hien'); hinh.replaceChildren(); return; }
+    let e;
+    if (c.video) {
+      e = document.createElement('video');
+      // Như Màn hình sản phẩm (F-156): phát trọn một lần, giữ khung cuối; tiếng theo từng video; xem trước luôn tắt tiếng.
+      Object.assign(e, { src: c.url, muted: XEM_TRUOC || !c.video.co_tieng, autoplay: true, loop: false, playsInline: true, preload: 'auto' });
+      e.addEventListener('ended', () => { try { e.currentTime = Math.max(0, e.duration - 0.05); } catch { /* giữ */ } e.pause(); });
+      e.play()?.catch?.(() => { e.muted = true; e.play().catch(() => {}); });
+      videoDang = e;
+    } else {
+      e = document.createElement('img');
+      e.src = c.url;
+      e.alt = '';
+    }
+    hinh.replaceChildren(e);
+    document.getElementById('so').textContent = h.san_pham.so ?? '';
+    document.getElementById('mau').textContent = c.mau || '';
+    khung.classList.add('hien');
+  }
+  window.addEventListener('obsSourceActiveChanged', (ev) => {
+    if (ev.detail?.active && videoDang?.isConnected) { try { videoDang.currentTime = 0; } catch { /* chưa có dữ liệu */ } videoDang.play().catch(() => {}); }
+  });
+
+  async function taiLai() {
+    try { const r = await fetch('/api/man-hinh'); if (r.ok) hien((await r.json()).hien); } catch { /* máy chủ chưa chạy */ }
+  }
+  let lanThu = 0;
+  function noi() {
+    const ws = new WebSocket(`ws://${location.host}/ws?kenh=obs`);
+    ws.onopen = () => { lanThu = 0; taiLai(); };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'mhsp.hien') hien(m);
+    };
+    ws.onclose = () => setTimeout(noi, Math.min(10000, 1000 * 2 ** lanThu++));
+  }
+  noi();
+})();
+</script>
+</body>
+</html>

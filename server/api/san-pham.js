@@ -162,6 +162,26 @@ r.post('/kho/dieu-chinh', (req, res) => {
   res.json({ ket_qua: kq });
 });
 
+/* F-138: ô tồn thấp hơn số đang giữ → chọn đơn nào báo khách hết hàng. */
+r.get('/kho/thieu', (req, res) => res.json({ thieu: kho.thieuChoDonGiu() }));
+
+r.post('/kho/thieu/bao-het', async (req, res) => {
+  const { don_id: donId, phan_loai_id: plId } = req.body || {};
+  const don = require('../nghiep-vu/don');
+  const truoc = don.layDon(String(donId || ''));
+  const ten = truoc.dong.find((x) => x.phan_loai_id === plId)?.ten_chup || '';
+  const kq = don.boMonHetHang(truoc.id, String(plId || ''));
+  baoKho([]);
+  try { require('../ws').phat('don.cap_nhat', { don_id: truoc.id }); } catch { /* chưa có ws */ }
+  let baoKhach = { da_gui: false, ly_do: 'Không có kết nối Facebook.' };
+  try {
+    const { layKetNoi } = require('../dich-vu').dichVu();
+    const chu = require('../nghiep-vu/cau-mau-khach').cau(kq.huy ? 'het_hang_kiem_ke_huy' : 'het_hang_kiem_ke', { mon: ten.replace(/^Số \d+ · /, ''), ma: truoc.ma });
+    baoKhach = await require('../gui-the-don').guiTrangThai({ d: kq.don, loai: 'het_hang', layKetNoi, chu });
+  } catch (e) { baoKhach = { da_gui: false, ly_do: e.message }; }
+  res.json({ ...kq, bao_khach: baoKhach });
+});
+
 r.get('/kho/lich-su', (req, res) => {
   res.json({ lich_su: kho.lichSu({ phanLoaiId: String(req.query.phan_loai_id || '') || null, sanPhamId: String(req.query.san_pham_id || '') || null }) });
 });

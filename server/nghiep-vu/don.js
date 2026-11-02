@@ -35,7 +35,7 @@ const cheSo = (s) => (s ? `0${String(s).slice(3, 6)}***${String(s).slice(-3)}` :
 function docDon(db, r) {
   if (!r) return null;
   const dong = db.prepare('SELECT * FROM don_dong WHERE don_id = ? ORDER BY rowid').all(r.id);
-  return { ...r, dien_tap: r.dien_tap === 1, ten_trang_thai: TEN_TRANG_THAI[r.trang_thai], dong };
+  return { ...r, dien_tap: r.dien_tap === 1, ten_trang_thai: TEN_TRANG_THAI[r.trang_thai], dong, tien: tienCua(r) };
 }
 
 function layDon(id, db = csdl()) {
@@ -49,6 +49,25 @@ function lichSu(donId) {
 }
 
 /* ---------------- tiền ---------------- */
+
+/**
+ * F-139: tiền của đơn. Phải thu = tổng tiền (đơn hủy / hoàn → 0: tiền đã nhận phải trả lại). Đã nhận = ròng (nhận − trả lại).
+ * chenh > 0 → "Còn thiếu"; < 0 → "Thừa" (cần trả lại khách). Thu hộ (phiếu giao, tệp hãng vận chuyển) = phần còn thiếu, không âm.
+ */
+function tienCua(d) {
+  const phaiThu = ['da_huy', 'hoan'].includes(d.trang_thai) ? 0 : d.tong_tien;
+  const daNhan = d.da_nhan_tien || 0;
+  return { phai_thu: phaiThu, da_nhan: daNhan, chenh: phaiThu - daNhan, thu_ho: Math.max(0, phaiThu - daNhan) };
+}
+
+/** Ghi một dòng sổ tiền + cập nhật số đã nhận ròng. Chỉ gọi trong giao dịch. */
+function ghiTien(db, donId, loai, soTien, { ghiChu = '', boi = 'nguoi' } = {}) {
+  const luc = gio();
+  db.prepare('INSERT INTO tien_don (id, don_id, loai, so_tien, ghi_chu, boi, luc) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(taoId('td'), donId, loai, soTien, chuan(ghiChu).slice(0, 200), boi, luc);
+  db.prepare(`UPDATE don SET da_nhan_tien = da_nhan_tien + ?, sua_luc = ?${loai === 'nhan' ? ', da_nhan_tien_luc = COALESCE(da_nhan_tien_luc, ?)' : ''} WHERE id = ?`)
+    .run(...(loai === 'nhan' ? [soTien, luc, luc] : [-soTien, luc]), donId);
+}
 
 /** Phí ship theo Cài đặt (#63): đồng giá; đạt "miễn phí từ" thì 0. Chưa đặt phí ship → 0 và báo `chua_dat`. */
 function phiShipTheoCaiDat(tongHang) {
@@ -121,19 +140,20 @@ function giuTrong(db, donId, phanLoaiId, soLuong, { donGia = null, giaThuong = n
 /* ---------------- hạn giữ hai mức (#98, F-68) ---------------- */
 
 const GIO_MS = 3600e3;
-const TRAN_TRONG_LIVE_GIO = 12; // trần an toàn khi đang live (phòng khi phiên không đóng được)
+const PHUT_MS = 60e3;
 
 /**
- * Hạn giữ hàng (sửa #64 bằng #98): đơn từ bình luận live mà khách CHƯA bấm, chưa nhắn → giữ tới hết live + N giờ ("Giữ ngắn cho
- * người chưa bấm", mặc định 2) — trong lúc live tạm là lúc chốt + 12 giờ, khi phiên kết thúc thì rút về (rutGiuNgan). Khách bấm
- * nút hoặc nhắn tin → giữ đủ "Giờ giữ hàng" (24) tính từ lúc đó. Đơn Tư vấn viên / người tạo: giữ như cũ.
+ * Hạn giữ hàng (sửa #64 bằng #98, #157): đơn từ bình luận live mà khách CHƯA bấm, chưa nhắn → trong lúc live giữ "phut_giu_trong_live"
+ * (mặc định 30 phút) rồi nhả cho người chờ (huyQuaGio); khi phiên kết thúc, đơn còn giữ đặt về hết live + N giờ ("Giữ ngắn cho
+ * người chưa bấm", mặc định 2 — rutGiuNgan). Khách bấm nút hoặc nhắn tin → giữ đủ "Giờ giữ hàng" (24) tính từ lúc đó. Đơn Tư vấn
+ * viên / người tạo: giữ như cũ.
  */
 function tinhGiuDen(db, { nguon, phienLiveId = null, khachBamLuc = null }, bayGio = Date.now()) {
   const b = caiDat.banHang();
   if (nguon === 'binh_luan_live' && !khachBamLuc && phienLiveId) {
     const p = db.prepare('SELECT trang_thai, ket_thuc FROM phien_live WHERE id = ?').get(phienLiveId);
     if (p?.trang_thai === 'xong') return new Date(Math.max(new Date(p.ket_thuc || bayGio).getTime(), bayGio) + b.gio_giu_ngan * GIO_MS).toISOString();
-    return new Date(bayGio + TRAN_TRONG_LIVE_GIO * GIO_MS).toISOString();
+    return new Date(bayGio + b.phut_giu_trong_live * PHUT_MS).toISOString();
   }
   return new Date(bayGio + b.gio_giu * GIO_MS).toISOString();
 }
@@ -153,11 +173,18 @@ function khachTuongTac(nguoiFbId, bayGio = Date.now()) {
   return ds.map((r) => batDauGiuDai(r.id, bayGio));
 }
 
-/** Phiên kết thúc: đơn giữ ngắn của người chưa bấm rút hạn về lúc kết thúc + N giờ. */
+/** Phiên kết thúc: đơn giữ ngắn của người chưa bấm (còn giữ) đặt hạn về lúc kết thúc + N giờ — sau live giữ như cũ (#157). */
 function rutGiuNgan(phienId, ketThuc) {
   const han = new Date(new Date(ketThuc).getTime() + caiDat.banHang().gio_giu_ngan * GIO_MS).toISOString();
-  return csdl().prepare("UPDATE don SET giu_den = ? WHERE phien_live_id = ? AND trang_thai = 'cho_xac_nhan' AND nguon = 'binh_luan_live' AND khach_bam_luc IS NULL AND giu_den > ?")
+  return csdl().prepare("UPDATE don SET giu_den = ? WHERE phien_live_id = ? AND trang_thai = 'cho_xac_nhan' AND nguon = 'binh_luan_live' AND khach_bam_luc IS NULL AND giu_den != ?")
     .run(han, phienId, han).changes;
+}
+
+/** F-130: phiên nối lại live (đã kết thúc vì mất tín hiệu) → người chưa bấm giữ lại như trong lúc live. */
+function khoiPhucGiuTrongLive(phienId, bayGio = Date.now()) {
+  const han = new Date(bayGio + caiDat.banHang().phut_giu_trong_live * PHUT_MS).toISOString();
+  return csdl().prepare("UPDATE don SET giu_den = ? WHERE phien_live_id = ? AND trang_thai = 'cho_xac_nhan' AND nguon = 'binh_luan_live' AND khach_bam_luc IS NULL")
+    .run(han, phienId).changes;
 }
 
 /* ---------------- tạo, sửa ---------------- */
@@ -261,6 +288,28 @@ function botMon(donId, phanLoaiId, soLuong = null, { boi = 'khach' } = {}) {
 }
 
 /**
+ * F-138: kiểm kê thấy thiếu hàng cho đơn đang giữ → người chọn đơn này "Báo khách hết hàng": bỏ món đó khỏi đơn (người làm, đơn giữ
+ * nguyên trạng thái); đơn chỉ còn món đó thì hủy đơn. Nơi gọi nhắn khách. Trả { don, huy }.
+ */
+function boMonHetHang(donId, phanLoaiId) {
+  const d = layDon(donId);
+  kiemSua(d);
+  const dong = d.dong.filter((x) => x.phan_loai_id === phanLoaiId);
+  if (!dong.length) throw new LoiNghiepVu('PHAN_LOAI_KHONG_CO', 'Món này không có trong đơn.');
+  if (dong.length === d.dong.length) return { don: doiTrangThai(d.id, 'da_huy', { nguon: 'nguoi', ghiChu: 'hết hàng (kiểm kê)' }), huy: true };
+  return {
+    don: giaoDich((db) => {
+      db.prepare('DELETE FROM don_dong WHERE don_id = ? AND phan_loai_id = ?').run(d.id, phanLoaiId);
+      tinhLai(db, d.id);
+      ghiLichSu(db, d.id, { tu: d.trang_thai, den: d.trang_thai, nguon: 'nguoi', ghiChu: `bỏ ${dong[0].ten_chup}: hết hàng (kiểm kê)` });
+      nhuong(db, [phanLoaiId]);
+      return layDon(d.id, db);
+    }),
+    huy: false,
+  };
+}
+
+/**
  * Đổi phân loại (khách đổi cỡ M → L): giữ món mới và trả món cũ trong cùng giao dịch; món mới hết → lỗi, đơn giữ nguyên.
  */
 function doiPhanLoai(donId, tuId, denId, soLuong = null, { boi = 'khach' } = {}) {
@@ -356,8 +405,28 @@ function viecConThieu(d) {
   return ds;
 }
 
-function soHoanCuaKhach(db, khachId) {
-  return khachId ? db.prepare("SELECT COUNT(*) AS n FROM don WHERE khach_id = ? AND trang_thai = 'hoan'").get(khachId).n : 0;
+/**
+ * F-141 (B8): số đơn Hoàn của người mua — đếm theo hồ sơ khách, tài khoản Facebook HOẶC số điện thoại nhận (đổi nick vẫn bị đếm).
+ * Trừ chính đơn này.
+ */
+function soHoanCua(d, db = csdl()) {
+  return db.prepare(`SELECT COUNT(*) AS n FROM don WHERE trang_thai = 'hoan' AND id != ?
+                     AND ((? IS NOT NULL AND khach_id = ?) OR (? IS NOT NULL AND nguoi_fb_id = ?) OR (? IS NOT NULL AND sdt_nhan = ?))`)
+    .get(d.id, d.khach_id, d.khach_id, d.nguoi_fb_id, d.nguoi_fb_id, d.sdt_nhan, d.sdt_nhan).n;
+}
+
+/**
+ * F-141 (B9): một người hai nick → hai đơn. Đơn đang mở khác cùng số điện thoại + địa chỉ, tạo trong 24 giờ quanh đơn này → gợi ý
+ * "Gộp 2 đơn?" (người bấm). Trả { id, ma } hoặc null.
+ */
+function goiYGopCungSdt(d, db = csdl()) {
+  if (!d.sdt_nhan || !d.dia_chi_nhan || !SUA_DUOC.includes(d.trang_thai) || d.tra_kho_luc) return null;
+  const gon = (s) => boDau(s || '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const t = new Date(d.tao_luc).getTime();
+  return db.prepare(`SELECT id, ma, dia_chi_nhan FROM don WHERE id != ? AND sdt_nhan = ? AND trang_thai IN ('cho_xac_nhan', 'da_xac_nhan') AND dien_tap = ?
+                     AND tra_kho_luc IS NULL AND tao_luc BETWEEN ? AND ? ORDER BY tao_luc`)
+    .all(d.id, d.sdt_nhan, d.dien_tap ? 1 : 0, new Date(t - 24 * GIO_MS).toISOString(), new Date(t + 24 * GIO_MS).toISOString())
+    .filter((x) => gon(x.dia_chi_nhan) === gon(d.dia_chi_nhan)).map(({ id, ma }) => ({ id, ma }))[0] || null;
 }
 
 /**
@@ -391,7 +460,7 @@ function doiTrangThai(donId, den, { nguon = 'nguoi', bangChung = null, runId = n
     if (den === 'da_xac_nhan') {
       const thieu = viecConThieu(d);
       if (thieu.length) throw new LoiNghiepVu('THIEU_THONG_TIN_GIAO', `Chưa xác nhận được: ${thieu.join(', ')}. Xin tiếp thông tin giao.`);
-      if (ai && soHoanCuaKhach(db, d.khach_id) >= caiDat.banHang().nguong_hoan) {
+      if (ai && soHoanCua(d, db) >= caiDat.banHang().nguong_hoan) {
         throw new LoiNghiepVu('CAN_GOI_XAC_NHAN', 'Khách từng hoàn nhiều đơn: AI không tự xác nhận. Báo khách shop sẽ gọi xác nhận; MOZA đã tạo việc cho người.');
       }
       if (ai) kiemDaDocLai(db, d, bangChung);
@@ -412,7 +481,8 @@ function doiTrangThai(donId, den, { nguon = 'nguoi', bangChung = null, runId = n
         kho.ghiThayDoi(db, pl, -x.so_luong, { lyDo: 'gui_don', donId: d.id, ghiChu: d.ma, boi: nguon === 'nguoi' ? 'nguoi' : 'he_thong' });
       }
     }
-    if (den === 'da_giao' && d.thanh_toan === 'cod' && !d.da_nhan_tien_luc) capNhat.da_nhan_tien_luc = luc; // COD đã giao coi như đã nhận tiền
+    // F-139: giao xong = bên vận chuyển đã thu hộ phần còn thiếu (COD, hoặc chuyển khoản còn thiếu sau khi thêm món) → ghi sổ.
+    if (den === 'da_giao' && d.tien.thu_ho > 0) ghiTien(db, d.id, 'nhan', d.tien.thu_ho, { ghiChu: 'thu hộ khi giao', boi: 'he_thong' });
     const cot = Object.keys(capNhat);
     db.prepare(`UPDATE don SET ${cot.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...cot.map((k) => capNhat[k]), d.id);
     ghiLichSu(db, d.id, { tu, den, nguon, bangChung, runId, ghiChu });
@@ -466,11 +536,43 @@ function hoanTac(donId) {
   });
 }
 
-/** "Đã nhận tiền" (#62: chuyển khoản — người tự đối chiếu). AI không bao giờ gọi. */
-function nhanTien(donId) {
-  const d = layDon(donId);
-  csdl().prepare('UPDATE don SET da_nhan_tien_luc = COALESCE(da_nhan_tien_luc, ?), sua_luc = ? WHERE id = ?').run(gio(), gio(), d.id);
-  return layDon(d.id);
+/**
+ * "Đã nhận tiền" (#62: chuyển khoản — người tự đối chiếu sao kê). AI không bao giờ gọi. F-139: ghi SỐ TIỀN — mặc định phần còn thiếu
+ * (lần đầu = tổng đơn); người sửa được (khách chuyển thiếu / thừa). Phần chênh hiện nhãn "Còn thiếu / Thừa".
+ */
+function nhanTien(donId, soTien = null, { ghiChu = '', boi = 'nguoi' } = {}) {
+  return giaoDich((db) => {
+    const d = layDon(donId, db);
+    const n = soTien == null || soTien === '' ? Math.max(0, d.tien.chenh) : docTien(soTien, { ten: 'Số tiền đã nhận', batBuoc: true });
+    if (n > 0) ghiTien(db, d.id, 'nhan', n, { ghiChu: ghiChu || 'đã nhận tiền', boi });
+    else if (!d.da_nhan_tien_luc && d.tien.phai_thu === 0) db.prepare('UPDATE don SET da_nhan_tien_luc = ? WHERE id = ?').run(gio(), d.id);
+    return layDon(d.id, db);
+  });
+}
+
+/**
+ * F-139 (B11): sổ "Đã trả lại khách" — chỉ GHI (MOZA không chuyển tiền). Mặc định phần thừa; không trả quá số đã nhận.
+ */
+function traLai(donId, soTien = null, { ghiChu = '' } = {}) {
+  return giaoDich((db) => {
+    const d = layDon(donId, db);
+    const n = soTien == null || soTien === '' ? Math.max(0, -d.tien.chenh) : docTien(soTien, { ten: 'Số tiền trả lại', batBuoc: true });
+    if (n <= 0) throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', `Đơn ${d.ma} không có tiền thừa cần trả lại.`);
+    if (n > d.tien.da_nhan) throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', `Đơn ${d.ma} mới nhận ${hienTien(d.tien.da_nhan)}: không trả lại quá số đó.`);
+    ghiTien(db, d.id, 'tra_lai', n, { ghiChu: ghiChu || (['hoan', 'da_huy'].includes(d.trang_thai) ? `đơn ${TEN_TRANG_THAI[d.trang_thai].toLowerCase()}` : 'bớt món') });
+    return layDon(d.id, db);
+  });
+}
+
+/** Sổ tiền một đơn (nhận / trả lại). */
+function soTien(donId) {
+  return csdl().prepare('SELECT * FROM tien_don WHERE don_id = ? ORDER BY luc, rowid').all(donId);
+}
+
+/** Sổ "Đã trả lại khách" mọi đơn (mới trước). */
+function soTraLai({ dienTap = false, gioiHan = 500 } = {}) {
+  return csdl().prepare(`SELECT t.*, d.ma, d.ten_nhan FROM tien_don t JOIN don d ON d.id = t.don_id
+                         WHERE t.loai = 'tra_lai' AND d.dien_tap = ? ORDER BY t.luc DESC, t.rowid DESC LIMIT ?`).all(dienTap ? 1 : 0, gioiHan);
 }
 
 /** "Đã nhận hàng hoàn" (#64): cộng lại kho. */
@@ -503,6 +605,65 @@ function guiNhieu(ds, { nguon = 'nguoi' } = {}) {
       return { id: x.id, ok: false, loi: e.message };
     }
   });
+}
+
+/**
+ * F-140 (B4): làm hàng loạt sau live — chọn nhiều đơn → "Đã nhận tiền" (đúng phần còn thiếu từng đơn), "Đã giao", "Hoàn". Mỗi đơn một
+ * giao dịch riêng (một đơn lỗi không chặn đơn khác). Trả từng đơn ok / lỗi.
+ * @param {string[]} ids
+ * @param {'nhan_tien'|'da_giao'|'hoan'} viec
+ */
+function lamNhieu(ids, viec) {
+  if (!['nhan_tien', 'da_giao', 'hoan'].includes(viec)) throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', 'Việc hàng loạt không hợp lệ.');
+  return [...new Set(ids || [])].map((id) => {
+    try {
+      if (viec === 'nhan_tien') {
+        const d = layDon(id);
+        if (['da_huy', 'hoan'].includes(d.trang_thai)) throw new LoiNghiepVu('CHUYEN_KHONG_HOP_LE', `Đơn ${d.ma} đang ${d.ten_trang_thai}: không ghi nhận tiền.`);
+        if (d.tien.chenh <= 0) return { id, ok: true, don: d, bo_qua: 'đã nhận đủ' };
+        return { id, ok: true, don: nhanTien(id, null, { ghiChu: 'đã nhận tiền (hàng loạt)' }) };
+      }
+      return { id, ok: true, don: doiTrangThai(id, viec, { nguon: 'nguoi', ghiChu: 'hàng loạt' }) };
+    } catch (e) {
+      if (!(e instanceof LoiNghiepVu)) throw e;
+      return { id, ok: false, loi: e.message };
+    }
+  });
+}
+
+/**
+ * F-140: dán / tải cột mã vận đơn từ tệp của hãng vận chuyển → khớp theo MÃ ĐƠN trên từng dòng (DH-0042 hoặc DH0042 — nội dung
+ * chuyển khoản cũng dạng này). Mã vận đơn = ô khác trên cùng dòng trông như mã (≥ 6 ký tự chữ / số). Dòng không khớp đơn, không có
+ * mã vận đơn, hoặc đơn đã có mã KHÁC → liệt kê, không ghi bừa.
+ * @returns {{ghi:{ma:string, ma_van_don:string}[], khong_khop:{dong:number, chu:string, ly_do:string}[]}}
+ */
+function ganMaVanDonTuChu(chu, { dienTap = false } = {}) {
+  const ghi = [];
+  const khongKhop = [];
+  const dong = String(chu || '').replace(/^﻿/, '').split(/\r?\n/);
+  const tach = (x) => x.split(/[,;\t|]/).map((y) => y.trim().replace(/^"|"$/g, '').trim());
+  // Dòng tiêu đề có cột "mã vận đơn" / "tracking" → lấy đúng cột đó; không có thì đoán ô trông như mã.
+  const cotVd = tach(dong[0] || '').map((y) => boDau(y)).findIndex((y) => /(van don|tracking|ma vd)/.test(y));
+  const laSdt = (y) => /^(\+?84|0)\d{9,10}$/.test(y.replace(/[\s.]/g, ''));
+  const trongNhuMa = (y) => /^[A-Za-z0-9][A-Za-z0-9.\-_]{5,39}$/.test(y) && /\d/.test(y) && !/^DH-?\d+$/i.test(y) && !laSdt(y) && !(/^\d+$/.test(y) && y.length < 10);
+  dong.forEach((x, i) => {
+    const s = x.trim();
+    if (!s) return;
+    const o = tach(s);
+    const loi = (lyDo) => khongKhop.push({ dong: i + 1, chu: s.slice(0, 120), ly_do: lyDo });
+    const oMa = o.find((y) => /^DH-?\d{1,8}$/i.test(y));
+    if (!oMa) { if (i === 0) return; loi('không thấy mã đơn (DH-…)'); return; } // dòng đầu thường là tiêu đề cột
+    const ma = `DH-${oMa.replace(/^DH-?/i, '').padStart(4, '0')}`;
+    const vd = cotVd >= 0 ? (o[cotVd] && trongNhuMa(o[cotVd]) ? o[cotVd] : null) : o.find((y) => y !== oMa && trongNhuMa(y));
+    if (!vd) { loi('không thấy mã vận đơn trên dòng'); return; }
+    const d = csdl().prepare('SELECT id, ma, ma_van_don, trang_thai, dien_tap FROM don WHERE ma = ?').get(ma);
+    if (!d || (d.dien_tap === 1) !== !!dienTap) { loi(`không có đơn ${ma}`); return; }
+    if (d.trang_thai === 'da_huy') { loi(`đơn ${ma} đã hủy`); return; }
+    if (d.ma_van_don && d.ma_van_don !== vd) { loi(`đơn ${ma} đã có mã vận đơn khác (${d.ma_van_don})`); return; }
+    if (d.ma_van_don !== vd) datMaVanDon(d.id, vd);
+    ghi.push({ ma, ma_van_don: vd });
+  });
+  return { ghi, khong_khop: khongKhop };
 }
 
 /**
@@ -660,6 +821,12 @@ function gopDon(tuId, vaoId, { boi = 'khach' } = {}) {
         db.prepare('DELETE FROM don_dong WHERE id = ?').run(x.id);
       } else db.prepare('UPDATE don_dong SET don_id = ? WHERE id = ?').run(vao.id, x.id);
     }
+    // F-139: tiền đã nhận của đơn gộp đi theo sang đơn nhận (sổ tiền chuyển cùng).
+    if (tu.da_nhan_tien) {
+      db.prepare('UPDATE tien_don SET don_id = ? WHERE don_id = ?').run(vao.id, tu.id);
+      db.prepare('UPDATE don SET da_nhan_tien = da_nhan_tien + ?, da_nhan_tien_luc = COALESCE(da_nhan_tien_luc, ?) WHERE id = ?').run(tu.da_nhan_tien, tu.da_nhan_tien_luc, vao.id);
+      db.prepare('UPDATE don SET da_nhan_tien = 0 WHERE id = ?').run(tu.id);
+    }
     const luc = gio();
     db.prepare("UPDATE don SET trang_thai = 'da_huy', ly_do_huy = ?, gop_vao = ?, giu_den = NULL, sdt_goi_y = NULL, sua_luc = ? WHERE id = ?")
       .run(`đã gộp vào ${vao.ma}`, vao.id, luc, tu.id);
@@ -680,8 +847,8 @@ function gopDon(tuId, vaoId, { boi = 'khach' } = {}) {
 function lichSuMua(d, db = csdl()) {
   const [cot, v] = d.khach_id ? ['khach_id', d.khach_id] : ['nguoi_fb_id', d.nguoi_fb_id];
   if (!v) return { giao: 0, hoan: 0 };
-  const r = db.prepare(`SELECT SUM(trang_thai = 'da_giao') AS giao, SUM(trang_thai = 'hoan') AS hoan FROM don WHERE ${cot} = ? AND id != ?`).get(v, d.id);
-  return { giao: r.giao || 0, hoan: r.hoan || 0 };
+  const r = db.prepare(`SELECT SUM(trang_thai = 'da_giao') AS giao FROM don WHERE ${cot} = ? AND id != ?`).get(v, d.id);
+  return { giao: r.giao || 0, hoan: soHoanCua(d, db) }; // F-141: hoàn đếm cả theo số điện thoại
 }
 
 /**
@@ -821,7 +988,7 @@ function danhSach({ trangThai = '', nhom = '', phienLiveId = '', tu = '', den = 
   if (phienLiveId) { dk.push('d.phien_live_id = ?'); ts.push(phienLiveId); }
   if (tu) { dk.push('d.tao_luc >= ?'); ts.push(new Date(tu).toISOString()); }
   if (den) { dk.push('d.tao_luc < ?'); ts.push(new Date(den).toISOString()); }
-  if (chuaNhanTien) dk.push("d.da_nhan_tien_luc IS NULL AND d.trang_thai NOT IN ('da_huy', 'hoan')");
+  if (chuaNhanTien) dk.push("d.da_nhan_tien < d.tong_tien AND d.trang_thai NOT IN ('da_huy', 'hoan')"); // F-139: kể cả nhận thiếu
   if (thanhToan) { dk.push('d.thanh_toan = ?'); ts.push(thanhToan); }
   if (dienTap !== null) { dk.push('d.dien_tap = ?'); ts.push(dienTap ? 1 : 0); }
   // Cần gửi: cũ trước (F-57); còn lại mới trước.
@@ -829,7 +996,8 @@ function danhSach({ trangThai = '', nhom = '', phienLiveId = '', tu = '', den = 
   const db = csdl();
   // F-118: số đơn Hoàn của khách để danh sách hiện nhãn "Từng hoàn" (chỉ người của shop thấy).
   let ds = db.prepare(`SELECT d.*, (SELECT ten_hien_thi FROM nguoi_fb n WHERE n.id = d.nguoi_fb_id) AS ten_fb,
-                         (SELECT COUNT(*) FROM don h WHERE d.khach_id IS NOT NULL AND h.khach_id = d.khach_id AND h.trang_thai = 'hoan') AS so_hoan_khach FROM don d
+                         (SELECT COUNT(*) FROM don h WHERE h.trang_thai = 'hoan' AND h.id != d.id AND ((d.khach_id IS NOT NULL AND h.khach_id = d.khach_id)
+                            OR (d.nguoi_fb_id IS NOT NULL AND h.nguoi_fb_id = d.nguoi_fb_id) OR (d.sdt_nhan IS NOT NULL AND h.sdt_nhan = d.sdt_nhan))) AS so_hoan_khach FROM don d
                        ${dk.length ? `WHERE ${dk.join(' AND ')}` : ''} ORDER BY ${thuTu} LIMIT ?`).all(...ts, gioiHan).map((r) => docDon(db, r));
   const tim = boDau(q).trim();
   if (tim) {
@@ -899,11 +1067,15 @@ function khoiChoAi(d) {
 }
 
 module.exports = {
+  lamNhieu, ganMaVanDonTuChu,
+  soHoanCua, goiYGopCungSdt,
+  tienCua, traLai, soTien, soTraLai,
+  boMonHetHang,
   mucHoiLai, donCanHoiLai, ghiHoiLai, donHoiLaiQuaHan, donCanHoiMac, ghiHoiMac, ghiPhanHoiMac,
   taoDonTrong,
   tienConThieuMienShip, monPhoiGoiY, daGoiYPhoi, ghiGoiYPhoi, donMoKhac, ghiHoiGop, gopDon, donGopVao,
   TRANG_THAI, TEN_TRANG_THAI, layDon, lichSu, taoDon, themMon, botMon, doiPhanLoai, datThongTinGiao, datPhiShip, doiTrangThai,
-  hoanTac, nhanTien, nhanHoan, guiNhieu, huyQuaGio, danhSach, demTheoTrangThai, demTheoNhom, NHOM_DON, donMoTrongPhien, donMoCuaNguoi, khoiChoAi,
+  hoanTac, nhanTien, nhanHoan, guiNhieu, huyQuaGio, khoiPhucGiuTrongLive, danhSach, demTheoTrangThai, demTheoNhom, NHOM_DON, donMoTrongPhien, donMoCuaNguoi, khoiChoAi,
   donCanNhac, donCanBaoHuy, donChotTheoTen, datSdtGoiY, donCuDaGiao, donCuaNguoi, ghiNhac, ghiBaoHuy, datLai, chuaLienLacDuoc, tinhGiuDen, batDauGiuDai, khachTuongTac, rutGiuNgan, cheSo, viecConThieu, phiShipTheoCaiDat, giuTrong, ganHoiThoai, datMaVanDon, canNhanChuDong, danhDauNhan,
   tinhLaiTrong: tinhLai, ghiLichSuTrong: ghiLichSu, // F-106: chỉ gọi TRONG giao dịch (gia-noi-nham.js)
 };

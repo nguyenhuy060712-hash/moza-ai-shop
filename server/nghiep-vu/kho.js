@@ -6,7 +6,9 @@
  *  - Mỗi ô phân loại có **tồn trong kho** (`phan_loai.ton`). **Đang giữ** = tổng số lượng các dòng đơn chưa gửi, chưa hủy
  *    (đơn Chờ xác nhận, Đã xác nhận). **Còn bán được** = tồn − đang giữ. Đơn hàng làm ở BH3; tới đó đang giữ = 0.
  *  - Mọi thay đổi tồn ghi một dòng `kho_lich_su` trong cùng giao dịch; bất biến: tồn = tổng thay đổi (test đối chiếu).
- *  - Không có đường nào làm tồn âm hay thấp hơn số đang giữ (bảng có CHECK, hàm kiểm trước khi ghi).
+ *  - Tồn không bao giờ âm (bảng có CHECK, hàm kiểm trước khi ghi). F-138 (VH3): kiểm kê được ghi tồn THẤP hơn số đang giữ
+ *    (bán ở cửa hàng / sàn khác) — khi đó còn bán được = 0 và ô báo "thiếu N cho đơn đang giữ" (`thieuChoDonGiu`) để người chọn
+ *    đơn nào báo khách hết hàng. Giữ hàng mới vẫn kiểm tồn − đang giữ nên không bán thêm khi còn thiếu.
  */
 
 const { csdl, giaoDich } = require('../db/ket-noi');
@@ -24,10 +26,6 @@ function dangGiu(db, phanLoaiId) {
 function ghiThayDoi(db, pl, thayDoi, { lyDo, ghiChu = '', boi = 'nguoi', donId = null }) {
   const tonSau = pl.ton + thayDoi;
   if (tonSau < 0) throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', `Tồn ${pl.sku} không thể âm.`);
-  const giu = dangGiu(db, pl.id);
-  if (tonSau < giu) {
-    throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', `${pl.sku} đang giữ ${giu} cho đơn chưa gửi: tồn không thể nhỏ hơn ${giu}.`);
-  }
   db.prepare('UPDATE phan_loai SET ton = ? WHERE id = ?').run(tonSau, pl.id);
   db.prepare(`INSERT INTO kho_lich_su (id, phan_loai_id, thay_doi, ton_sau, ly_do, don_id, ghi_chu, boi, luc)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -85,7 +83,7 @@ function dieuChinh(ds, { ghiChu = '', boi = 'nguoi' } = {}) {
 function conHang(sanPhamId, db = csdl()) {
   return db.prepare('SELECT * FROM phan_loai WHERE san_pham_id = ? AND bo = 0 ORDER BY thu_tu, rowid').all(sanPhamId).map((pl) => {
     const giu = dangGiu(db, pl.id);
-    return { ...pl, dang_giu: giu, con_ban_duoc: pl.ton - giu };
+    return { ...pl, dang_giu: giu, con_ban_duoc: Math.max(0, pl.ton - giu), thieu: Math.max(0, giu - pl.ton) }; // F-138
   });
 }
 
@@ -93,10 +91,10 @@ function conHang(sanPhamId, db = csdl()) {
 function tongConTheoSanPham() {
   const r = csdl().prepare(`
     SELECT p.san_pham_id, SUM(p.ton) AS ton,
-           SUM(p.ton - COALESCE((SELECT SUM(d.so_luong) FROM don_dong d JOIN don o ON o.id = d.don_id
-                                 WHERE d.phan_loai_id = p.id AND o.trang_thai IN ${GIU}), 0)) AS con,
-           MIN(p.ton - COALESCE((SELECT SUM(d.so_luong) FROM don_dong d JOIN don o ON o.id = d.don_id
-                                 WHERE d.phan_loai_id = p.id AND o.trang_thai IN ${GIU}), 0)) AS con_it_nhat
+           SUM(MAX(0, p.ton - COALESCE((SELECT SUM(d.so_luong) FROM don_dong d JOIN don o ON o.id = d.don_id
+                                 WHERE d.phan_loai_id = p.id AND o.trang_thai IN ${GIU}), 0))) AS con,
+           MIN(MAX(0, p.ton - COALESCE((SELECT SUM(d.so_luong) FROM don_dong d JOIN don o ON o.id = d.don_id
+                                 WHERE d.phan_loai_id = p.id AND o.trang_thai IN ${GIU}), 0))) AS con_it_nhat
     FROM phan_loai p WHERE p.bo = 0 GROUP BY p.san_pham_id`).all();
   return new Map(r.map((x) => [x.san_pham_id, { ton: x.ton, con: x.con, con_it_nhat: x.con_it_nhat }]));
 }
@@ -117,9 +115,25 @@ function doiChieu() {
                          LEFT JOIN kho_lich_su k ON k.phan_loai_id = p.id GROUP BY p.id HAVING p.ton <> tong`).all();
 }
 
+/**
+ * F-138: các ô tồn thấp hơn số đang giữ, kèm đơn đang giữ ô đó (cũ trước) để người chọn đơn nào báo khách hết hàng.
+ * @returns {{phan_loai_id, sku, so, ten, gt1, gt2, ton, dang_giu, thieu, don:{id, ma, trang_thai, ten_nhan, so_luong, tao_luc}[]}[]}
+ */
+function thieuChoDonGiu(db = csdl()) {
+  const ds = db.prepare(`SELECT p.id, p.sku, p.gt1, p.gt2, p.ton, s.so, s.ten,
+                           (SELECT COALESCE(SUM(d.so_luong), 0) FROM don_dong d JOIN don o ON o.id = d.don_id
+                            WHERE d.phan_loai_id = p.id AND o.trang_thai IN ${GIU}) AS giu
+                         FROM phan_loai p JOIN san_pham s ON s.id = p.san_pham_id`).all().filter((x) => x.giu > x.ton);
+  return ds.map((x) => ({
+    phan_loai_id: x.id, sku: x.sku, so: x.so, ten: x.ten, gt1: x.gt1, gt2: x.gt2, ton: x.ton, dang_giu: x.giu, thieu: x.giu - x.ton,
+    don: db.prepare(`SELECT o.id, o.ma, o.trang_thai, o.ten_nhan, o.tao_luc, SUM(d.so_luong) AS so_luong FROM don_dong d JOIN don o ON o.id = d.don_id
+                     WHERE d.phan_loai_id = ? AND o.trang_thai IN ${GIU} GROUP BY o.id ORDER BY o.tao_luc, o.rowid`).all(x.id),
+  }));
+}
+
 /** Một phân loại theo id (null nếu không có). */
 function phanLoai(id, db = csdl()) {
   return db.prepare('SELECT * FROM phan_loai WHERE id = ?').get(id) || null;
 }
 
-module.exports = { nhap, dieuChinh, conHang, tongConTheoSanPham, lichSu, doiChieu, ghiThayDoi, dangGiu, phanLoai };
+module.exports = { thieuChoDonGiu, nhap, dieuChinh, conHang, tongConTheoSanPham, lichSu, doiChieu, ghiThayDoi, dangGiu, phanLoai };

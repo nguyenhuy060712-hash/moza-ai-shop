@@ -74,42 +74,13 @@ function veBangDoan(b, p) {
     h('tbody', {}, b.doan.map((x) => h('tr', {}, h('td', {}, `Số ${x.so} · ${x.ten}`), h('td', { class: 'num' }, `${x.tu} – ${x.den}`), h('td', { class: 'num' }, String(x.so_phut)),
       h('td', { class: 'num' }, x.nguoi_xem_dau == null ? '—' : `${x.nguoi_xem_dau} → ${x.nguoi_xem_cuoi}`), h('td', { class: 'num' }, String(x.nguoi_chot)), h('td', { class: 'num' }, String(x.cau_hoi)),
       h('td', {}, x.ra_don ? h('span', { class: 'chip ok' }, 'Ra đơn') : '', x.bo_di ? h('span', { class: 'chip bad' }, 'Người xem bỏ đi') : ''))))));
-  const veNhap = (n) => {
-    const ds = n.thu_tu.map((x) => ({ ...x }));
-    const oTen = h('input', { type: 'text', maxlength: 60, value: /^Buổi sau/i.test(n.ten) ? n.ten : `Buổi sau · ${n.ten}`, 'aria-label': 'Tên kịch bản' });
-    const oLoiMo = h('input', { type: 'text', value: n.loi_mo ? n.loi_mo.viec : '', placeholder: 'Chỗ đổi ở lời mở đầu (có thể để trống)', 'aria-label': 'Chỗ đổi lời mở' });
-    const bangNhap = h('div', {});
-    const ve = () => bangNhap.replaceChildren(h('table', { class: 'bang-bc' },
-      h('thead', {}, h('tr', {}, ['Thứ tự', 'Món', 'Số phút', 'Vì sao', ''].map((x) => h('th', {}, x)))),
-      h('tbody', {}, ds.map((x, i) => h('tr', {}, h('td', { class: 'num' }, String(i + 1)), h('td', {}, `Số ${x.so} · ${x.ten}`),
-        h('td', {}, h('input', { type: 'number', min: 1, max: 60, style: 'width:70px', value: x.so_phut ?? '', 'aria-label': `Số phút món ${x.so}`, oninput: (e) => { x.so_phut = e.target.value ? Number(e.target.value) : null; } })),
-        h('td', { style: 'white-space:normal' }, x.ly_do || h('span', { class: 'muted' }, '—')),
-        h('td', {}, h('button', { class: 'btn small', type: 'button', title: 'Lên', disabled: i === 0, onclick: () => { [ds[i - 1], ds[i]] = [ds[i], ds[i - 1]]; ve(); } }, '↑'),
-          h('button', { class: 'btn small', type: 'button', title: 'Xuống', disabled: i === ds.length - 1, onclick: () => { [ds[i + 1], ds[i]] = [ds[i], ds[i + 1]]; ve(); } }, '↓')))))));
-    ve();
-    const luu = async (e) => {
-      const doan = [
-        { san_pham_id: null, loi_nhac: `- ${oLoiMo.value.trim() || 'Chào cả nhà, giới thiệu shop, nhắc cách chốt.'}` },
-        ...ds.map((x) => ({ san_pham_id: x.san_pham_id, loi_nhac: x.so_phut ? `- Khoảng ${x.so_phut} phút.${x.ly_do ? `
-- ${x.ly_do}` : ''}` : (x.ly_do ? `- ${x.ly_do}` : '') })),
-        { san_pham_id: null, loi_nhac: '- Tóm vài món nổi bật, nhắc ai đã chốt mở tin nhắn của shop để xác nhận đơn, cảm ơn.' },
-      ];
-      try {
-        const kq = await dangLam(e.target, 'Đang lưu…', () => api.post('/kich-ban', { ten: oTen.value.trim() || 'Kịch bản buổi sau', doan }));
-        toast(`Đã lưu kịch bản "${kq.kich_ban.ten}". Buổi sau chọn nó ở ô kịch bản khi bắt đầu tập hoặc lên live.`);
-      } catch (er) { toast(er.message, true); }
-    };
-    vungNhap.replaceChildren(
-      h('p', { class: 'hint' }, `Mai soạn nháp lúc ${gioPhut(n.luc)} từ bảng đoạn ở trên (không tên khách, không số điện thoại).${n.bo ? ` Bỏ ${n.bo} phần sai số hoặc trái luật.` : ''} Bạn sửa thứ tự, số phút rồi lưu.`),
-      n.loi_mo ? h('p', {}, h('b', {}, 'Lời mở đầu: '), n.loi_mo.viec, n.loi_mo.vi_sao ? h('span', { class: 'muted' }, ` — ${n.loi_mo.vi_sao}`) : '') : '',
-      bangNhap, h('label', { class: 'field' }, h('span', {}, 'Chỗ đổi ở lời mở đầu'), oLoiMo), h('label', { class: 'field' }, h('span', {}, 'Tên kịch bản'), oTen),
-      h('button', { class: 'btn primary', type: 'button', onclick: luu }, 'Lưu thành kịch bản'));
-  };
+  // KB1: đề xuất buổi sau đi cùng luồng "Soạn kịch bản cùng Mai" — dàn ý dựng từ đề xuất (thứ tự, số phút, lời mở), bàn tiếp rồi duyệt.
   const nut = h('button', { class: 'btn', type: 'button', onclick: async (e) => {
     try {
       const n = await dangLam(e.target, 'Mai đang soạn…', () => api.post(`/live/phien/${p.id}/de-xuat-kich-ban`, {}));
-      if (n.it_du_lieu) vungNhap.replaceChildren(h('p', { class: 'hint' }, 'Chưa đủ số liệu để đề xuất.'));
-      else veNhap(n);
+      if (n.it_du_lieu) { vungNhap.replaceChildren(h('p', { class: 'hint' }, 'Chưa đủ số liệu để đề xuất.')); return; }
+      const { nhap } = await api.post('/kich-ban/nhap', { nguon: 'buoi_sau', phien_id: p.id, de_xuat: n });
+      location.hash = `#/live/kich-ban/nhap/${nhap.id}`;
     } catch (er) { toast(er.message, true); }
   } }, '✨ Mai đề xuất kịch bản buổi sau');
   return h('div', {}, bang,

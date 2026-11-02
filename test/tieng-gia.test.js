@@ -190,8 +190,8 @@ test('Bắt đầu tập một chạm: chưa có sản phẩm Đang bán thì b�
   taoSanPhamMau();
   const r = await pm.goi('POST', '/api/dien-tap/bat-dau-nhanh', { che_do_ai: 'goi_y', nguoi_xem_gia: false });
   assert.equal(r.ma, 201, JSON.stringify(r.than));
-  // Test không có khóa AI: AI không soạn được kịch bản → vẫn tập được bằng kịch bản nhanh, có câu báo.
-  assert.match(r.than.canh_bao, /AI chưa soạn được kịch bản/);
+  // KB1 (Q2): chưa có kịch bản đã duyệt → tập bằng kịch bản nhanh (không tự soạn AI), có câu báo mời "Soạn kịch bản cùng Mai".
+  assert.match(r.than.canh_bao, /kịch bản nhanh.*Soạn kịch bản cùng Mai/);
   assert.equal(r.than.phien.dien_tap, true);
   assert.equal(r.than.phien.che_do_ai, 'goi_y');
   assert.equal(r.than.phien.trang_thai, 'dang_live', 'phòng live gắn phiên vào live giả ngay');

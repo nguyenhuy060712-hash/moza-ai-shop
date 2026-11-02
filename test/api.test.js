@@ -65,7 +65,7 @@ test('API và bảo mật (mục 8, 9)', async (t) => {
   await t.test('sao lưu qua API', async () => {
     const r = await goi('POST', '/api/sao-luu', {});
     assert.equal(r.ma, 200);
-    assert.ok(fs.existsSync(r.than.sao_luu.file));
+    assert.ok(fs.existsSync(path.join(pm.thuMuc, 'sao-luu', r.than.sao_luu.file))); // F-135: tên tệp .zip trong data/sao-luu
     assert.equal(r.than.trang_thai.canNhac, false);
   });
 

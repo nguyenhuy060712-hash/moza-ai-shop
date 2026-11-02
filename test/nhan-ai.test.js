@@ -18,9 +18,9 @@ test('nhãn AI: hiện khi có phiên mà AI không tắt, đổi theo người 
   assert.equal(nhanAi().hien, false, 'chưa có phiên thì không hiện');
   const kb = require('../server/nghiep-vu/kich-ban').taoNhanh();
   const p = live.taoPhien({ kich_ban_id: kb.id, che_do_ai: 'goi_y' });
-  assert.deepEqual(nhanAi(), { hien: true, chu: 'Trợ lý AI của shop' });
+  assert.deepEqual(nhanAi(), { hien: true, chu: 'AI', mo_ta: 'Trợ lý AI của shop' }, '#171: trên hình chỉ huy hiệu "AI"');
   caiDat.datBanHang({ ten_shop: 'Nắng Shop' });
-  assert.equal(nhanAi().chu, 'Trợ lý AI của Nắng Shop');
+  assert.equal(nhanAi().mo_ta, 'Trợ lý AI của Nắng Shop');
   // Đổi người phụ trách → sự kiện mhsp.nhan_ai ngay (không chờ).
   const { EventEmitter } = require('node:events');
   const bus = new EventEmitter();
@@ -31,8 +31,8 @@ test('nhãn AI: hiện khi có phiên mà AI không tắt, đổi theo người 
   bus.emit('su_kien', 'cai_dat.ban_hang', {});
   await new Promise((r) => setTimeout(r, 5));
   const e = phat.find((x) => x.type === 'mhsp.nhan_ai');
-  assert.deepEqual([e.hien, e.chu], [true, 'Trợ lý AI · Phụ trách: Nguyễn Lan']);
-  assert.equal(mh.trangThai().nhan_ai.chu, 'Trợ lý AI · Phụ trách: Nguyễn Lan', '/api/man-hinh có nhãn');
+  assert.deepEqual([e.hien, e.chu, e.mo_ta], [true, 'AI', 'Trợ lý AI · Phụ trách: Nguyễn Lan']);
+  assert.equal(mh.trangThai().nhan_ai.mo_ta, 'Trợ lý AI · Phụ trách: Nguyễn Lan', '/api/man-hinh có nhãn');
   live.ketThucPhien(p.id);
   const p2 = live.taoPhien({ kich_ban_id: kb.id, che_do_ai: 'tat' });
   assert.equal(nhanAi().hien, false, 'phiên "Tắt AI" thì không có AI nào lên hình');

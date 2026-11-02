@@ -12,7 +12,7 @@ export async function chep(chu) {
   try { await navigator.clipboard.writeText(chu); toast('Đã chép'); } catch { prompt('Chép câu này:', chu); }
 }
 
-export function veKiemTra() {
+export function veKiemTra(layCheDo = null) {
   const vung = h('div', { class: 'body' }, h('p', { class: 'muted' }, 'Đang kiểm…'));
   const dongKiem = (muc, x) => h('div', { class: 'kiem-tra-dong' },
     chipMau(muc, muc === 'bad' ? 'Đỏ' : 'Vàng'), h('span', {}, x.chu),
@@ -23,14 +23,26 @@ export function veKiemTra() {
         tai();
       } catch (er) { toast(er.message, true); }
     } }, x.nut.chu));
+  // F-133 (A7): ước tính theo bảng giá + tính năng đang bật, so với trần giờ — chỉ để biết trước, không đổi trần.
+  const veUocChiPhi = (u) => {
+    if (!u) return null;
+    const gan = u.ty_le_tran != null && u.ty_le_tran >= 0.8;
+    const so = (x) => x.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return h('p', { class: 'hint', title: u.phan.map((x) => `${x.ten}: ~${so(x.usd)} USD`).join('\n') || null },
+      chipMau(gan ? 'warn' : 'mute', `~${so(u.tong_gio)} USD/giờ`),
+      ` Buổi này ước tốn khoảng ${so(u.tong_gio)} USD mỗi giờ với các tính năng đang bật`,
+      u.tran_gio ? ` (mức trần ${u.tran_gio} USD/giờ${gan ? ' — gần chạm trần, Mai có thể im giữa buổi; nâng trần ở Cài đặt → Trợ lý AI → Vận hành' : ''}).` : '.',
+      ' Ước lượng theo bảng giá, buổi thật có thể khác.');
+  };
   const tai = async () => {
     let d;
-    try { d = await api.get('/live/san-sang'); } catch (e) { vung.replaceChildren(h('p', { class: 'loi' }, e.message)); return; }
+    try { d = await api.get(`/live/san-sang${layCheDo?.() ? `?che_do=${encodeURIComponent(layCheDo())}` : ''}`); } catch (e) { vung.replaceChildren(h('p', { class: 'loi' }, e.message)); return; }
     const ct = d.chot_test;
     vung.replaceChildren(...[
       d.san_sang ? h('p', {}, chipMau('ok', 'Sẵn sàng'), ' Máy tự kiểm không thấy lỗi nào.') : null,
       ...d.do.map((x) => dongKiem('bad', x)),
       ...d.vang.map((x) => dongKiem('warn', x)),
+      veUocChiPhi(d.uoc_chi_phi),
       h('h3', {}, 'Việc bạn tự làm trên Facebook (tích khi xong)'),
       ...d.tich.map((x) => {
         const o = h('input', { type: 'checkbox', checked: x.bat, disabled: !d.phien_id && !x.lau });
@@ -143,7 +155,8 @@ function veThuThietBi() {
 export function tenDoan(d) {
   if (!d) return '';
   if (d.san_pham) return d.san_pham.ten_day_du;
-  return d.loi_nhac.split('\n')[0].slice(0, 80);
+  // F-152: bỏ dòng "Hình: …" (lời dặn màn hình) khi lấy tên đoạn.
+  return (d.loi_nhac.split('\n').find((x) => x.trim() && !/^\s*(?:🎬\s*)?h[iì]nh\s*(?:\([^()\n]{0,30}\))?\s*:/iu.test(x) && !/^\s*nh[iị]p\s*:\s*[a-z_]+\s*$/iu.test(x)) || '').slice(0, 80);
 }
 
 // Bốn thẻ cách Mai dẫn. "Tắt AI" là lựa chọn nhỏ riêng (không phải một cách dẫn).
@@ -173,7 +186,7 @@ export function veBatDau(khung, dsKb, veLaiPhien) {
     });
     return h('div', { class: 'view' }, h('section', { class: 'panel' }, h('div', { class: 'empty' },
       'Chưa có kịch bản nào. Kịch bản là thứ tự các sản phẩm bạn sẽ giới thiệu trong buổi live.',
-      h('div', { class: 'nutbam' }, nut, h('a', { class: 'btn', href: '#/live/kich-ban' }, 'Tự soạn kịch bản')))), veKiemTra());
+      h('div', { class: 'nutbam' }, nut, h('a', { class: 'btn', href: '#/live/kich-ban' }, 'Soạn cùng Mai')))), veKiemTra());
   }
 
   const st = { buoc: 1, cheDo: 'goi_y', tatAi: false, that: false, fbDuoc: false, kb: dsKb[0].id, loiDo: null };
@@ -238,7 +251,7 @@ export function veBatDau(khung, dsKb, veLaiPhien) {
   };
 
   const buoc3 = () => {
-    const kiem = veKiemTra();
+    const kiem = veKiemTra(() => (st.tatAi ? 'tat' : st.cheDo));
     const nutLen = h('button', { class: 'btn primary', type: 'button' }, st.that ? 'Lên sóng — chờ live' : 'Bắt đầu — chờ live');
     const canh = h('div', { class: 'canh-do', hidden: true });
     nutLen.addEventListener('click', async () => {
@@ -252,7 +265,8 @@ export function veBatDau(khung, dsKb, veLaiPhien) {
             canh.replaceChildren(h('p', { class: 'loi' }, `Còn ${ss.do.length} việc đỏ chưa xong:`),
               h('ul', {}, ss.do.map((x) => h('li', {}, x.chu))),
               h('div', { class: 'nutbam' },
-                h('button', { class: 'btn nguy', type: 'button', onclick: (e) => lenSong(e.currentTarget) }, 'Vẫn lên sóng'),
+                // F-142: việc đỏ có "chan" (phí ship trống khi live thật) không cho "Vẫn lên sóng".
+                ss.do.some((x) => x.chan) ? null : h('button', { class: 'btn nguy', type: 'button', onclick: (e) => lenSong(e.currentTarget) }, 'Vẫn lên sóng'),
                 h('button', { class: 'btn', type: 'button', onclick: () => { st.loiDo = null; canh.hidden = true; } }, 'Sửa trước')));
             return;
           }

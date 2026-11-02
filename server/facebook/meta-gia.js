@@ -187,6 +187,106 @@ class MetaGia extends EventEmitter {
     this.emit('thay_doi');
   }
 
+  /**
+   * HT2 F-155 (H27): POST /{page}/live_videos?status=LIVE_NOW — tạo buổi live, trả id + địa chỉ phát (khóa một lần).
+   * Chưa có luồng tới thì CHƯA hiện trong danh sách LIVE (trạng thái UNPUBLISHED) — OBS phát tới (`phatLuong`) mới thành LIVE.
+   * `loiTaoLive`: 'thieu_quyen' (thiếu pages_manage_posts → lỗi 200) | 'page_nho' (Page chưa đủ 100 người theo dõi) [CHƯA KIỂM mã lỗi thật].
+   */
+  taoLive(pageId, { title = '', description = '', status = 'LIVE_NOW' } = {}) {
+    const p = this.page(pageId);
+    if (this.loiTaoLive === 'thieu_quyen') throw new LoiMeta(200, null, '(#200) Requires pages_manage_posts permission to manage the object');
+    if (this.loiTaoLive === 'page_nho') throw new LoiMeta(100, null, '(#100) This Page is not eligible to go live: it needs at least 100 followers');
+    if (status !== 'LIVE_NOW') throw new LoiMeta(100, null, '(#100) Invalid parameter status');
+    const khoa = `FB-${this.maMoi('khoa')}?s_bl=1&s_ps=1&a=Ab${this.maMoi('x')}`;
+    const l = { id: this.maMoi('livegia'), video_id: this.maMoi('videogia'), page_id: p.id, tieu_de: String(title).slice(0, 255), mo_ta: String(description).slice(0, 5000),
+      tao_ms: this.bayGio(), trang_thai: 'UNPUBLISHED', nguoi_xem: 0, khoa };
+    l.link = `https://www.facebook.com/${p.username}/videos/${l.video_id}`;
+    this.lives.set(l.id, l);
+    this.emit('thay_doi');
+    const url = `rtmps://live-api-s.facebook.com:443/rtmp/${khoa}`;
+    return { id: l.id, stream_url: url, secure_stream_url: url };
+  }
+
+  /**
+   * TV2 H29: POST /{page}/live_videos status=SCHEDULED_UNPUBLISHED + event_params.start_time (giờ Unix, tối đa 7 ngày tới) — buổi hẹn giờ
+   * hiện trên Page cho khách "Nhắc tôi"; trả id + địa chỉ phát (luồng tới trước giờ chỉ để xem trước). [CHƯA KIỂM] tự hủy khi không phát.
+   */
+  henLive(pageId, { title = '', description = '', event_params: ep = {} } = {}) {
+    const p = this.page(pageId);
+    if (this.loiTaoLive === 'thieu_quyen') throw new LoiMeta(200, null, '(#200) Requires pages_manage_posts permission to manage the object');
+    if (this.loiTaoLive === 'page_nho') throw new LoiMeta(100, null, '(#100) This Page is not eligible to go live: it needs at least 100 followers');
+    const bd = Number(ep?.start_time) * 1000;
+    if (!Number.isFinite(bd) || bd < this.bayGio() || bd > this.bayGio() + 7 * 86400e3) throw new LoiMeta(100, null, '(#100) Scheduled start time must be within the next 7 days');
+    const khoa = `FB-${this.maMoi('khoa')}?s_bl=1&s_ps=1&a=Ab${this.maMoi('x')}`;
+    const l = { id: this.maMoi('livegia'), video_id: this.maMoi('videogia'), page_id: p.id, tieu_de: String(title).slice(0, 255), mo_ta: String(description).slice(0, 5000),
+      tao_ms: this.bayGio(), trang_thai: 'SCHEDULED_UNPUBLISHED', ke_hoach_ms: bd, nguoi_xem: 0, khoa };
+    l.link = `https://www.facebook.com/${p.username}/videos/${l.video_id}`;
+    this.lives.set(l.id, l);
+    this.emit('thay_doi');
+    const url = `rtmps://live-api-s.facebook.com:443/rtmp/${khoa}`;
+    return { id: l.id, stream_url: url, secure_stream_url: url };
+  }
+
+  liveHen(id) {
+    const l = this.lives.get(id);
+    if (!l) throw new LoiMeta(100, 33, '(#100) Unsupported post request. Object does not exist');
+    return l;
+  }
+
+  /** TV2 H30: POST /{live}?event_params={start_time} — dời giờ buổi hẹn. */
+  doiGioLive(id, { event_params: ep = {} } = {}) {
+    const l = this.liveHen(id);
+    if (l.trang_thai !== 'SCHEDULED_UNPUBLISHED') throw new LoiMeta(100, null, '(#100) Only scheduled broadcasts can be rescheduled');
+    l.ke_hoach_ms = Number(ep.start_time) * 1000;
+    this.emit('thay_doi');
+    return { id };
+  }
+
+  /** TV2 H31: DELETE /{live} — hủy buổi hẹn (khách thấy buổi biến mất khỏi Page). [CHƯA KIỂM] cách hủy chính thức. */
+  huyLiveHen(id) {
+    const l = this.liveHen(id);
+    l.trang_thai = 'SCHEDULED_CANCELED';
+    this.emit('thay_doi');
+    return { success: true };
+  }
+
+  /** TV2 H32: GET /{live}?fields=secure_stream_url,status — địa chỉ phát của buổi hẹn (khóa một lần, chỉ đưa vào OBS). */
+  docLive(id) {
+    const l = this.liveHen(id);
+    const url = `rtmps://live-api-s.facebook.com:443/rtmp/${l.khoa}`;
+    return { id, status: l.trang_thai, secure_stream_url: url, stream_url: url };
+  }
+
+  /** TV2 H33: POST /{live}?status=LIVE_NOW — buổi hẹn phát ngay (đã có luồng → LIVE; chưa → chờ luồng). */
+  phatLiveHen(id) {
+    const l = this.liveHen(id);
+    if (l.trang_thai !== 'SCHEDULED_UNPUBLISHED') throw new LoiMeta(100, null, '(#100) Broadcast is not scheduled');
+    l.trang_thai = l.co_luong ? 'LIVE' : 'UNPUBLISHED';
+    this.emit('thay_doi');
+    return { id };
+  }
+
+  /** Luồng của OBS tới Facebook (test / buổi tập giả lập): live UNPUBLISHED → LIVE. */
+  phatLuong(id) {
+    const l = this.lives.get(id);
+    if (l && l.trang_thai === 'SCHEDULED_UNPUBLISHED') l.co_luong = true; // buổi hẹn: luồng tới trước giờ chỉ để xem trước
+    if (l && l.trang_thai === 'UNPUBLISHED') { l.trang_thai = 'LIVE'; this.emit('thay_doi'); }
+  }
+
+  /** HT2 F-155 (H28): POST /{live}?end_live_video=true — kết thúc buổi live (kể cả khi chưa có luồng: không để live treo). */
+  ketThucLiveApi(id) {
+    const l = this.lives.get(id);
+    if (!l) throw new LoiMeta(100, 33, '(#100) Unsupported post request. Object does not exist');
+    l.trang_thai = 'VOD';
+    this.emit('thay_doi');
+    return { id };
+  }
+
+  /** GET /{page}?fields=followers_count — điều kiện Page lên live của Meta (≥ 100 người theo dõi). */
+  soNguoiTheoDoi(pageId) {
+    return { id: this.page(pageId).id, followers_count: this.nguoiTheoDoi ?? 1250 };
+  }
+
   livesDangPhat(pageId = null) {
     return [...this.lives.values()].filter((l) => l.trang_thai === 'LIVE' && (!pageId || l.page_id === String(pageId)));
   }

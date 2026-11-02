@@ -336,7 +336,7 @@ class PhongAi {
       che_do_ai: p.che_do_ai,
       mai_dan: !!p.mai_dan,
       doi_ai: !!p.doi_ai,
-      doan: { so: p.doan_hien_tai + 1, tong: p.kich_ban.doan.length, san_pham: d?.san_pham?.ten_day_du ?? null, so: d?.san_pham?.so ?? null, loi_nhac: d?.loi_nhac ?? '' },
+      doan: { so: p.doan_hien_tai + 1, tong: p.kich_ban.doan.length, san_pham: d?.san_pham?.ten_day_du ?? null, so: d?.san_pham?.so ?? null, loi_nhac: require('./nghiep-vu/kich-ban').tachHinh(d?.loi_nhac).loi_nhac_sach },
       nguoi_dan_dang_noi: this.nguoiDanDangNoi(p),
       mai_dang_noi: !!this.mieng?.maiDangNoi() || !!this.doiAi?.dangPhat(p.id),
       cau_hoi_noi_bat: this.st.noiBat,
@@ -442,8 +442,12 @@ class PhongAi {
     if (xepHang) {
       // Mai gọi tên người hỏi khi trả lời (tên gọi của người hỏi đầu tiên trong nhóm).
       const ten = binhLuanIds.map((id) => { try { return live.layBinhLuan(id).ten; } catch { return null; } }).find(Boolean) || null;
-      this.mieng.xepCauHoi({ cauHoi, so, ten });
-    } else this.mieng.hoi({ cauHoi, so, tuNguoiDan });
+      this.mieng.xepCauHoi({ cauHoi, so, ten, binhLuanIds });
+    } else {
+      this.mieng.hoi({ cauHoi, so, tuNguoiDan });
+      // F-149 (Y7): Mai bắt đầu trả lời ngay → bình luận gốc lên sóng (thẻ Z2), lọc bằng mã.
+      if (!tuNguoiDan && binhLuanIds.length) require('./dao-dien').baoBinhLuan({ binhLuanIds });
+    }
     if (!tuNguoiDan) {
       this.st.daTraLoi.push({ cau_hoi: cauHoi, so, luc: Date.now() });
       live.datXuLy(p.id, binhLuanIds, 'da_goi_y');
@@ -472,7 +476,7 @@ class PhongAi {
       if (!r.loi) {
         // Đội AI dẫn (bản 2.9, F-46): câu đã qua Bộ kiểm tra — đội đọc lên ở chỗ nghỉ kế tiếp.
         if (live.layPhien(p.id).doi_ai) {
-          this.doiAi?.traLoi({ phienId: p.id, cauHoi, cau: kq.ketQua.cau, ten: tenNguoi[0] || null, tuNguoiDan });
+          this.doiAi?.traLoi({ phienId: p.id, cauHoi, cau: kq.ketQua.cau, ten: tenNguoi[0] || null, tuNguoiDan, binhLuanIds });
         }
         live.datXuLy(p.id, binhLuanIds, 'da_goi_y');
         for (const c of this.st.noiBat) if (c.so === so && giong(c.cau_hoi, cauHoi)) c.da_goi_y = true;
@@ -569,6 +573,8 @@ class PhongAi {
     const p = live.layPhien(phienId);
     const c = this.st.goiY?.id === cauId ? this.st.goiY : null;
     if (!c) throw new LoiNghiepVu('GOI_Y_HET_HAN', 'Câu gợi ý này đã thay bằng câu khác.', 409);
+    // F-149 (Y7): câu gợi ý trả lời một bình luận (chạm để trả lời) → bình luận lên sóng ở đây; traLoi(tuNguoiDan) không phát lần hai.
+    if (c.binh_luan_id && (this.miengSanSang(p) || (p.doi_ai && this.doiAi))) require('./dao-dien').baoBinhLuan({ binh_luan_id: c.binh_luan_id });
     if (this.miengSanSang(p)) this.mieng.noiNguyenVan(c.noi_dung);
     else if (p.doi_ai && this.doiAi) this.doiAi.traLoi({ phienId: p.id, cauHoi: c.cau_hoi || '', cau: c.noi_dung, ten: null, tuNguoiDan: true });
     else throw new LoiNghiepVu('CHUA_CO_TIENG', 'Chế độ Chỉ gợi ý: Mai chưa có tiếng trên sóng — anh/chị tự đọc câu này.', 409);

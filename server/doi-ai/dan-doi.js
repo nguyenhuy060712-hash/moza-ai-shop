@@ -578,6 +578,7 @@ class DoiAiDan {
     if ((c.luot || []).some((l) => /trợ lý AI/i.test(l.loi || ''))) s.lucTuNhan = Date.now();
     if (c.bai?.ten) nk.ghi({ phienId: s.phienId, loai: 'su_kien', noiDung: `Phát bài hát: ${c.bai.ten}` });
     s.chuVua = c.chu;
+    if (c.loai === 'trả lời người xem' && c.binhLuanIds?.length) require('../dao-dien').baoBinhLuan({ binhLuanIds: c.binhLuanIds });
     this.phat('live.doi_noi', {
       phien_id: s.phienId, luot: c.luot.map((l) => ({ ai: l.ai, loi: l.loi })), ...(c.nhac ? { nhac: c.nhac } : {}), ...(c.bai ? { bai: c.bai } : {}),
     });
@@ -631,6 +632,7 @@ class DoiAiDan {
       this.bomTieng(bayGio);
       return;
     }
+    if (bayGio < (s.choDen || 0)) return; // F-156 (Y6): video sản phẩm có tiếng đang phát — dời lượt kế
     if (bayGio < s.lucHet + this.nhip.nghiMs) return;
     this.donHang(bayGio);
     // Chen vào chỗ nghỉ: câu đã có tiếng, theo thứ tự ưu tiên (người dẫn hỏi trước; câu khác tối đa CHEN_LIEN_TIEP).
@@ -969,7 +971,7 @@ class DoiAiDan {
    * người xem hỏi → một nhân vật khác đọc câu hỏi kèm tên người hỏi, nhân vật chính trả lời.
    * @param {{phienId:string, cauHoi:string, cau:string, ten?:string|null, tuNguoiDan?:boolean}} o
    */
-  traLoi({ phienId, cauHoi, cau, ten = null, tuNguoiDan = false }) {
+  traLoi({ phienId, cauHoi, cau, ten = null, tuNguoiDan = false, binhLuanIds = [] }) {
     const s = this.s;
     if (!s || s.phienId !== phienId || s.dangKet) return false;
     const nv = doiAi.nhanVat();
@@ -990,6 +992,7 @@ class DoiAiDan {
       { ai: chinh, cachNoi: 'thân tình, rõ ràng', loi: cau },
     ]);
     if (c.boQua) return false;
+    c.binhLuanIds = binhLuanIds; // F-149: lên sóng lúc bắt đầu phát (batDauPhat)
     s.hang = [...s.hang.filter((x) => x.uuTien), ...s.hang.filter((x) => !x.uuTien), c].slice(-HANG_TOI_DA);
     return true;
   }
@@ -1089,6 +1092,11 @@ class DoiAiDan {
     s.tamDung = false;
     s.lucNguoiDan = 0;
     this.baoDan();
+  }
+
+  /** F-156: video có tiếng phát `ms` — lượt đang đọc nói nốt, lượt kế chờ. `ms` = 0 → thôi chờ. */
+  choDen(ms) {
+    if (this.s) this.s.choDen = ms > 0 ? Date.now() + ms : 0;
   }
 
   dangPhat(phienId) {

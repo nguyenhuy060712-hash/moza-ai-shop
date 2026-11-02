@@ -32,6 +32,8 @@ function xongRun(id, o) {
     .run(o.nha ?? null, o.model ?? null, o.mucSuyNghi ?? null, o.lyDoNang ?? null, o.tokenVao || 0, o.tokenRa || 0,
       o.chiPhi || 0, o.soBuoc || 0, json(o.ketQua ?? null), json(o.loi ?? null),
       JSON.stringify(o.soTayPhienBan || {}), JSON.stringify(o.skillPhienBan || {}), gio(), id);
+  // KB1 (R3): token đọc / ghi lưu đệm — đo tỷ lệ đệm, đối chiếu tiền.
+  if (o.tokenDem || o.tokenGhiDem) csdl().prepare('UPDATE agent_run SET token_doc_dem = ?, token_ghi_dem = ? WHERE id = ?').run(o.tokenDem || 0, o.tokenGhiDem || 0, id);
   if (o.sanPhamId) csdl().prepare('UPDATE agent_run SET san_pham_id = ?, san_pham_phien_ban = ? WHERE id = ?').run(o.sanPhamId, o.sanPhamPhienBan ?? null, id);
 }
 

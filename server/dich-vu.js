@@ -64,6 +64,12 @@ function moDichVu({ congMoza = 5173 } = {}) {
   phongAi.mieng = mieng;
   // Đội AI dẫn (bản 2.9, #49): đọc qua cùng loa với miệng; chép lời báo người dẫn nói xen, bỏ tiếng loa lọt micro.
   const doiAi = new DoiAiDan({ phat, mieng, phongAi });
+  // HT1 (docs/16 4.1): Đạo diễn — thẻ thay phiên Z2, phụ đề, bình luận lên sóng trên Thanh chữ. Chỉ phát `mhsp.*`.
+  const daoDien = new (require('./dao-dien').DaoDien)({ phat, bus, layMieng: () => mieng, manHinh });
+  manHinh.daoDien = daoDien;
+  // HT2 (docs/16 4.1): Trên sóng — sức khỏe luồng OBS, kiểm trước live, Lên sóng / Kết thúc. Dùng chung manHinh.obs.
+  const songObs = new (require('./song-obs').SongObs)({ phat, manHinh, bus });
+  daoDien.songObs = songObs;
   phongAi.doiAi = doiAi;
   chepLoi.doiAi = doiAi;
   // Tin trình duyệt gửi lên qua /ws: Màn hình người dẫn nhận tiếng Mai (loa.bat); còn lại là micro (chép lời / miệng).
@@ -78,7 +84,11 @@ function moDichVu({ congMoza = 5173 } = {}) {
     },
   });
   let xemLai = null; // F-94 — tạo sau khi có Hộp thư và chốt đơn
-  const phongLive = new PhongLive({ layKetNoi, phat, ai: phongAi, khiKetThuc: (id) => { chepLoi.ketThuc(id); xemLai?.henMucLuc(id); } });
+  // F-135: tự sao lưu mỗi ngày (lần mở đầu tiên trong ngày, 23:00) và sau mỗi buổi live thật.
+  const { LichSaoLuu } = require('./sao-luu');
+  const lichSaoLuu = new LichSaoLuu();
+  const sauLive = (id) => { try { lichSaoLuu.sauLive(require('./nghiep-vu/live').layPhien(id)); } catch { /* không có phiên */ } };
+  const phongLive = new PhongLive({ layKetNoi, phat, ai: phongAi, khiKetThuc: (id) => { chepLoi.ketThuc(id); xemLai?.henMucLuc(id); sauLive(id); } });
   // Khách giả trả lời tin nhắn trong Phòng diễn tập (#87) — buổi tập đi trọn tới lúc xác nhận đơn.
   const khachGia = new KhachGia({ fbGia, phat, bus });
   const nguoiDongVai = new NguoiDongVai({ fbGia, phat, khachGia });
@@ -130,8 +140,16 @@ function moDichVu({ congMoza = 5173 } = {}) {
   const { HuanLuyen } = require('./huan-luyen');
   const huanLuyen = new HuanLuyen({ phat });
   huanLuyen.batDau();
+  // F-131: giữ máy thức trong lúc có buổi đang live (cả buổi tập).
+  const { GiuThuc, canhDongHoNhay } = require('./giu-thuc');
+  const giuThuc = new GiuThuc();
+  giuThuc.batDau();
+  if (!process.env.NODE_TEST_CONTEXT) lichSaoLuu.batDau(); // test gọi kiem() trực tiếp
   // Đơn Chờ xác nhận quá giờ giữ → tự hủy, trả hàng (F-52): kiểm mỗi phút và lúc khởi động.
+  // F-131: máy vừa ngủ dậy (đồng hồ nhảy > 2 phút) → hoãn 5 phút cho kết nối hồi, không hủy đơn ngay.
+  const nenHuy = canhDongHoNhay();
   const huyQuaGio = () => {
+    if (!nenHuy()) return;
     try {
       const ds = require('./nghiep-vu/don').huyQuaGio();
       if (ds.length) { phat('don.cap_nhat', {}); phat('kho.cap_nhat', {}); }
@@ -163,7 +181,7 @@ function moDichVu({ congMoza = 5173 } = {}) {
   chotDon.batDau();
   xemLai.batDau();
   ketNoiFb.batDau().catch((e) => console.error('  [facebook] ' + e.message));
-  dv = { fbGia, ketNoiFb, phongLive, phongAi, chepLoi, mieng, doiAi, dienTap, nguoiDongVai, khachGia, tiengGia, layKetNoi, hopThu, chotDon, xemLai, theNhac, nhipBan, huanLuyen, binhChon, henHuy, henKiemPage, henDonNhatKy, manHinh, nhinMon };
+  dv = { lichSaoLuu, giuThuc, fbGia, ketNoiFb, phongLive, phongAi, chepLoi, mieng, doiAi, dienTap, nguoiDongVai, khachGia, tiengGia, layKetNoi, hopThu, chotDon, xemLai, theNhac, nhipBan, huanLuyen, binhChon, henHuy, henKiemPage, henDonNhatKy, manHinh, nhinMon, daoDien, songObs };
   return dv;
 }
 
@@ -176,6 +194,8 @@ function dongDichVu() {
   if (!dv) return;
   dv.dienTap.dung();
   dv.manHinh.dong();
+  dv.daoDien?.dong();
+  dv.songObs?.dong();
   dv.nguoiDongVai.tat();
   dv.khachGia.tat();
   dv.mieng.dung();
@@ -189,6 +209,8 @@ function dongDichVu() {
   dv.xemLai?.dung();
   dv.nhinMon?.dung();
   clearInterval(dv.henHuy);
+  dv.giuThuc?.dung();
+  dv.lichSaoLuu?.dung();
   clearInterval(dv.henKiemPage);
   dv.nhipBan?.dung();
   dv.huanLuyen?.dung();

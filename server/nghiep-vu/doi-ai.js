@@ -222,6 +222,7 @@ function tachThoai(loiNhac = '', ten = tenNhanVat()) {
   for (const goc of chuan(String(loiNhac ?? '')).split('\n')) {
     const dong = goc.trim();
     if (!dong) continue;
+    if (require('./kich-ban').laDongMay(dong)) continue; // F-152 R1: dòng hình là lời dặn màn hình — không thành lượt nói, không nối vào lượt trước
     let m = /^\[\s*chờ\s+bình\s+luận\s*(\d{1,3})?\s*(?:giây|s)?\s*\]$/iu.exec(dong);
     if (m) {
       kq.cho = { sau: kq.luot.length, giay: Math.min(60, Math.max(5, Number(m[1] || 20))) };

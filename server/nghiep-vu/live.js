@@ -263,13 +263,19 @@ function themNhan(phienId, id, nhan) {
  * Bình luận chốt (F-53): gắn nhãn "chot"; giữ được hàng thì `xu_ly = da_chot` và gắn đơn. Director không cần giao
  * Co-host cho bình luận này.
  */
-function ganChot(id, { donId = null, xuLy = 'da_chot' } = {}) {
+function ganChot(id, { donId = null, xuLy = 'da_chot', nhanThem = null } = {}) {
   const r = csdl().prepare('SELECT * FROM binh_luan_live WHERE id = ?').get(id);
   if (!r) return null;
   const ds = JSON.parse(r.nhan);
   if (!ds.includes('chot')) ds.push('chot');
+  if (nhanThem && !ds.includes(nhanThem)) ds.push(nhanThem); // F-137: 'chot_lap'
   csdl().prepare('UPDATE binh_luan_live SET nhan = ?, xu_ly = ?, don_id = COALESCE(?, don_id) WHERE id = ?').run(JSON.stringify(ds), xuLy, donId, id);
   return layBinhLuan(id);
+}
+
+/** F-137: bình luận chốt gần nhất (khác `truId`) đã gắn vào đơn — để biết khách chốt lại trong bao lâu. */
+function chotTruocCuaDon(donId, truId = null) {
+  return csdl().prepare("SELECT * FROM binh_luan_live WHERE don_id = ? AND id IS NOT ? AND nhan LIKE '%\"chot\"%' ORDER BY luc_nhan DESC, rowid DESC LIMIT 1").get(donId, truId) || null;
 }
 
 /** Đổi cách xử lý của nhiều bình luận cùng lúc (Director gom, chuyển Tư vấn viên…). Chỉ bình luận của đúng phiên. */
@@ -342,10 +348,32 @@ function ketThucPhien(phienId, lyDo = 'Người dẫn kết thúc phiên') {
       ? `${lyDo}. Live ${phut} phút, ${dem.tong} bình luận (${dem.cau_hoi} câu hỏi), đi qua ${doanDaQua}/${p.kich_ban.doan.length} đoạn.`
       : `${lyDo} trước khi live bắt đầu.`;
     db.prepare("UPDATE phien_live SET trang_thai = 'xong', ket_thuc = ?, tom_tat = ? WHERE id = ?").run(luc, tomTat, phienId);
+    require('./lich-ngay').khiKetThucPhien(phienId); // TV2: phiên của lịch ngày → xong
     // #98: người chốt chưa bấm, chưa nhắn → giữ tới hết live + N giờ (trong lúc live tạm giữ 12 giờ).
     require('./don').rutGiuNgan(phienId, luc);
     return layPhien(phienId);
   });
+}
+
+/**
+ * F-130: live mất tín hiệu rồi phát lại thành live MỚI trên cùng Page (trong 10 phút sau khi phiên tự kết thúc) → người dẫn
+ * chọn "Nối vào buổi đang dở": gắn live mới vào phiên cũ, đơn, bình luận, đoạn giữ nguyên; giờ giữ đã rút lúc kết thúc trả lại.
+ */
+function noiLaiPhien(phienId, fbLiveId, { videoId = null, link = null } = {}) {
+  return giaoDich((db) => {
+    const p = layPhien(phienId);
+    if (p.trang_thai !== 'xong') throw new LoiNghiepVu('PHIEN_CHUA_XONG', 'Phiên này chưa kết thúc.', 409);
+    if (phienDangMo()) throw new LoiNghiepVu('PHIEN_DANG_MO', 'Đang có phiên live khác mở.', 409);
+    db.prepare(`UPDATE phien_live SET trang_thai = 'dang_live', fb_live_video_id = ?, fb_video_id = COALESCE(?, fb_video_id),
+                fb_link = COALESCE(?, fb_link), ket_thuc = NULL, tom_tat = NULL WHERE id = ?`).run(fbLiveId, videoId, link, phienId);
+    require('./don').khoiPhucGiuTrongLive(phienId);
+    return layPhien(phienId);
+  });
+}
+
+/** F-132: giờ Facebook của bình luận cuối đã LƯU của phiên — mốc đọc bù sau khi luồng hỏng hoặc phần mềm khởi động lại. */
+function lucBinhLuanCuoi(phienId) {
+  return csdl().prepare('SELECT MAX(luc_fb) AS luc FROM binh_luan_live WHERE phien_id = ?').get(phienId).luc || null;
 }
 
 function danhSachPhien(soLuong = 20) {
@@ -397,9 +425,10 @@ function ganPhieuBinhChon(id) {
 }
 
 module.exports = {
+  chotTruocCuaDon,
   lucDoanHienTai, soLieuMon, ganPhieuBinhChon,
   soLieuGanDay,
   CHE_DO, taoPhien, datCheDo, layPhien, phienDangMo, ganLive, gioBatDau, doiDoan, themBinhLuan,
-  binhLuanGanDay, demBinhLuan, ketThucPhien, danhSachPhien, layBinhLuan, danhDauDaAn, phienBanSanPhamTrongPhien, sanPhamTrongPhien,
+  binhLuanGanDay, demBinhLuan, ketThucPhien, noiLaiPhien, lucBinhLuanCuoi, danhSachPhien, layBinhLuan, danhDauDaAn, phienBanSanPhamTrongPhien, sanPhamTrongPhien,
   datXuLy, ganNhomCauHoi, danhSachChoTuVan, themCauTrenSong, datTrangThaiCau, cauTrenSong, themNhan, ganChot, NHAN_DIRECTOR,
 };

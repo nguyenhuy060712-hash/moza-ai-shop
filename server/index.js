@@ -19,6 +19,12 @@ const express = require('express');
 
 const GOC = path.join(__dirname, '..');
 
+// F-157: báo cáo sập (--report-on-fatalerror …) không chép biến môi trường — trong đó có khóa OpenAI, mật khẩu OBS.
+if (process.report) process.report.excludeEnv = true;
+
+// Bản đang chạy (F-135: khôi phục xong thì khởi động lại trong cùng tiến trình, trên đúng cổng cũ).
+let hienHanh = null;
+
 function napEnv() {
   try {
     process.loadEnvFile(process.env.MOZA_FILE_ENV || path.join(GOC, '.env'));
@@ -76,6 +82,15 @@ async function khoiDong({ thuMucDuLieu = path.join(GOC, 'data'), cong = 5173 } =
       process.exit(1);
     });
   }
+  // F-134: nhật ký ra tệp data/nhat-ky/ (giữ 14 ngày, che số điện thoại và khóa). Test không gắn.
+  if (!process.env.NODE_TEST_CONTEXT && !console.log.__mozaTep) {
+    const { anKhoa } = require('./khoa');
+    require('./nhat-ky-tep').ganNhatKyTep({ thuMuc: path.join(thuMucDuLieu, 'nhat-ky'), anKhoa: (s) => { try { return anKhoa(s); } catch { return s; } } });
+    console.log.__mozaTep = true;
+  }
+  // F-135: có bản đang chờ khôi phục thì thay dữ liệu TRƯỚC khi mở cơ sở dữ liệu.
+  const daKhoiPhuc = require('./sao-luu').apDungKhoiPhucCho(thuMucDuLieu);
+  if (daKhoiPhuc?.loi) console.error('  [khôi phục] ' + daKhoiPhuc.loi);
   await moCSDL(thuMucDuLieu);
   caiDat.gieoMacDinh();
   const daChuyen = chuyenBanCu(thuMucDuLieu);
@@ -101,7 +116,9 @@ async function khoiDong({ thuMucDuLieu = path.join(GOC, 'data'), cong = 5173 } =
     }
     next();
   });
-  app.use('/api', taoApi());
+  // F-136: mã PIN (mặc định tắt) — khóa thì /api trả 401, trừ cửa mở khóa và trang OBS.
+  const khoaMo = require('./khoa-mo');
+  app.use('/api', khoaMo.chanApi, taoApi());
   // Không cho trình duyệt giữ bản cũ của giao diện: sau khi cập nhật phần mềm, trình duyệt từng dùng
   // bản cũ các file .js (module) dù máy chủ đã có bản mới. Chạy trên cùng máy nên tải lại không tốn gì.
   app.use(express.static(path.join(GOC, 'public'), {
@@ -118,20 +135,39 @@ async function khoiDong({ thuMucDuLieu = path.join(GOC, 'data'), cong = 5173 } =
   });
   // Mở WebSocket SAU khi đã chiếm được cổng: thư viện ws phát lại lỗi của máy chủ HTTP
   // (ví dụ cổng đang bị giữ) thành lỗi không ai bắt, làm tiến trình văng thay vì báo lỗi dễ hiểu.
+  require('./ws').datKiemKetNoi(khoaMo.kiemWs);
   moWs(server, nguonHopLe);
   moDichVu({ congMoza: congThat() });
+  // F-136: phiên PIN hết hạn (15 phút không chạm, không live) → ngắt kết nối /ws đầy đủ của trang đó.
+  const henQuetPin = setInterval(() => { try { khoaMo.quetWs(require('./ws').cacKetNoi()); } catch { /* đang tắt */ } }, 30000);
+  henQuetPin.unref?.();
 
-  return {
+  const congDaMo = congThat();
+  let daDong = false;
+  const phanMem = {
     server,
-    cong: congThat(),
+    cong: congDaMo,
     chuyenBanCu: daChuyen,
+    khoiPhuc: daKhoiPhuc,
     async dong() {
+      if (daDong) return;
+      daDong = true;
+      clearInterval(henQuetPin);
       dongDichVu();
       dongWs();
-      await new Promise((r) => server.close(r));
+      await new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
       dongCSDL();
     },
   };
+  hienHanh = phanMem;
+  // Khôi phục: tắt bản đang chạy (dịch vụ, cơ sở dữ liệu, cổng) rồi mở lại trên cùng thư mục, cùng cổng.
+  require('./sao-luu').datKhoiDongLai(async () => {
+    await phanMem.dong();
+    const moi = await khoiDong({ thuMucDuLieu, cong: congDaMo });
+    console.log(`  [khôi phục] phần mềm đã mở lại${moi.khoiPhuc?.ten ? ` với dữ liệu bản ${moi.khoiPhuc.ten}` : ''}`);
+    return moi;
+  });
+  return phanMem;
 }
 
 function baoLoiKhoiDong(e, cong) {
@@ -181,7 +217,7 @@ async function main() {
   console.log('');
 
   const tat = async () => {
-    await phanMem.dong();
+    await (hienHanh || phanMem).dong();
     process.exit(0);
   };
   process.on('SIGINT', tat);
@@ -191,3 +227,4 @@ async function main() {
 if (require.main === module) main();
 
 module.exports = { khoiDong, laLoiKetNoiRanh, diaChiNgoai };
+module.exports.hienHanh = () => hienHanh;

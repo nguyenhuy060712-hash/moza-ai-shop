@@ -84,7 +84,76 @@ class FacebookPage {
     return (j.data || []).filter((l) => !l.status || ['LIVE', 'LIVE_NOW'].includes(l.status)).map((l) => liveTuGraph(l, this.pageId, this.ten));
   }
 
-  moLuongBinhLuan(liveId, fn, khiLoi = () => {}) {
+  /**
+   * HT2 F-155 (H27, #170 cách A): tạo buổi live — `POST /{page-id}/live_videos` `status=LIVE_NOW`, quyền tùy chọn `pages_manage_posts`.
+   * Facebook bắt đầu phát khi luồng OBS tới. Trả địa chỉ phát có KHÓA một lần: nơi gọi chỉ đưa thẳng vào OBS, không ghi, không gửi đi.
+   * Docs: https://developers.facebook.com/docs/live-video-api/guides/streaming (tra 28/10/2026).
+   */
+  async taoLive({ tieu_de: tieuDe = '', mo_ta: moTa = '' } = {}) {
+    const j = await this.goi(`/${this.pageId}/live_videos`, { method: 'POST', body: { status: 'LIVE_NOW', title: String(tieuDe).slice(0, 255), description: String(moTa).slice(0, 5000) } });
+    return { id: String(j.id), page_id: this.pageId, secure_stream_url: j.secure_stream_url || j.stream_url || null };
+  }
+
+  /** HT2 F-155 (H28): `POST /{live-id}?end_live_video=true` — kết thúc buổi live (cả khi chưa có luồng: không để live treo). */
+  async ketThucLive(liveId) {
+    await this.goi(`/${liveId}`, { method: 'POST', body: { end_live_video: true } });
+    return { id: String(liveId) };
+  }
+
+  /**
+   * TV2 (H29, #173 Q2): hẹn giờ buổi live — `POST /{page}/live_videos` `status=SCHEDULED_UNPUBLISHED` + `event_params.start_time` (giờ Unix, ≤ 7 ngày).
+   * Chỉ chạy sau khi người xác nhận ("Đăng lịch lên Page"); KHÔNG tự phát. Docs: https://developers.facebook.com/docs/live-video-api/guides/scheduling (tra 01/11/2026).
+   */
+  async henLive({ tieu_de: tieuDe = '', mo_ta: moTa = '', bat_dau_luc: luc } = {}) {
+    const j = await this.goi(`/${this.pageId}/live_videos`, { method: 'POST', body: { status: 'SCHEDULED_UNPUBLISHED', title: String(tieuDe).slice(0, 255),
+      description: String(moTa).slice(0, 5000), event_params: { start_time: Math.floor(new Date(luc).getTime() / 1000) } } });
+    return { id: String(j.id), page_id: this.pageId }; // địa chỉ phát (khóa) bỏ, lấy lại lúc Lên sóng
+  }
+
+  /** TV2 H30: dời giờ buổi hẹn — `POST /{live}` `event_params.start_time`. */
+  async doiGioLive(liveId, batDauLuc) {
+    await this.goi(`/${liveId}`, { method: 'POST', body: { event_params: { start_time: Math.floor(new Date(batDauLuc).getTime() / 1000) } } });
+    return { id: String(liveId) };
+  }
+
+  /** TV2 H31: hủy buổi hẹn — `DELETE /{live}` [CHƯA KIỂM: tài liệu không ghi cách hủy; trạng thái SCHEDULED_CANCELED có trong bảng trạng thái]. */
+  async huyLiveHen(liveId) {
+    await this.goi(`/${liveId}`, { method: 'DELETE' });
+    return { id: String(liveId) };
+  }
+
+  /** TV2 H32: `GET /{live}?fields=status,secure_stream_url` — địa chỉ phát (khóa một lần: chỉ đưa vào OBS, không ghi). */
+  async docLive(liveId) {
+    const j = await this.goi(`/${liveId}`, { query: { fields: 'status,secure_stream_url' } });
+    return { id: String(liveId), trang_thai: j.status || null, secure_stream_url: j.secure_stream_url || j.stream_url || null };
+  }
+
+  /** TV2 H33: buổi hẹn phát ngay — `POST /{live}` `status=LIVE_NOW` (sau khi OBS đã phát tới địa chỉ của buổi). */
+  async phatLiveHen(liveId) {
+    await this.goi(`/${liveId}`, { method: 'POST', body: { status: 'LIVE_NOW' } });
+    return { id: String(liveId) };
+  }
+
+  /** Điều kiện Page lên live của Meta: ≥ 100 người theo dõi (`GET /{page}?fields=followers_count`). */
+  async dieuKienLive() {
+    const j = await this.goi(`/${this.pageId}`, { query: { fields: 'followers_count' } });
+    return { page_id: this.pageId, nguoi_theo_doi: Number(j.followers_count ?? NaN) };
+  }
+
+  /**
+   * F-130: live không còn trong danh sách — hỏi thẳng trạng thái. Chỉ coi là ĐÃ XONG khi Facebook nói đã thành video
+   * (VOD / PROCESSING); LIVE_STOPPED có thể chỉ là điện thoại rớt mạng → 'khong_ro', phòng live chờ 90 giây.
+   * [CHƯA KIỂM trên Page thật] giá trị `status` của LiveVideo khi điện thoại rớt mạng (tra 28/10/2026, chỉ theo tài liệu).
+   */
+  async trangThaiLive(liveId) {
+    const j = await this.goi(`/${liveId}`, { query: { fields: 'id,status' } });
+    if (['LIVE', 'LIVE_NOW'].includes(j?.status)) return 'dang_phat';
+    if (['VOD', 'PROCESSING'].includes(j?.status)) return 'da_ket_thuc';
+    return 'khong_ro';
+  }
+
+  /** `khiCoTin`: mỗi mẩu dữ liệu nhận được, cả ": ping" — phòng live canh luồng im lặng (F-132). */
+  moLuongBinhLuan(liveId, fn, khiLoi = () => {}, khiCoTin = () => {}) {
     const dieuKhien = new AbortController();
     let daBao = false;
     const bao = (e) => {
@@ -103,6 +172,7 @@ class FacebookPage {
       const giai = new TextDecoder();
       let dem = '';
       for await (const manh of res.body) {
+        khiCoTin();
         dem += giai.decode(manh, { stream: true });
         let i;
         while ((i = dem.search(/\r?\n\r?\n/)) >= 0) {
@@ -375,10 +445,40 @@ class FacebookThat {
     return ra;
   }
 
-  moLuongBinhLuan(liveId, fn, khiLoi) {
+  moLuongBinhLuan(liveId, fn, khiLoi, khiCoTin) {
     const p = this.pageCuaLive(liveId);
-    return p.moLuongBinhLuan(liveId, (bl) => { this.nhoBinhLuan(bl.id, p.pageId); fn(bl); }, khiLoi);
+    return p.moLuongBinhLuan(liveId, (bl) => { this.nhoBinhLuan(bl.id, p.pageId); fn(bl); }, khiLoi, khiCoTin);
   }
+
+  async trangThaiLive(liveId) { return this.pageCuaLive(liveId).trangThaiLive(liveId); }
+
+  /** HT2 F-155: tạo live trên Page (mặc định Page đầu tiên đang bật); nhớ live thuộc Page nào. */
+  async taoLive({ page_id: pageId = null, tieu_de: tieuDe, mo_ta: moTa } = {}) {
+    const p = this.page(pageId || this.layPages()[0]?.pageId);
+    const r = await p.taoLive({ tieu_de: tieuDe, mo_ta: moTa });
+    this.liveCuaPage.set(r.id, p.pageId);
+    return r;
+  }
+
+  async ketThucLive(liveId) { return this.pageCuaLive(liveId).ketThucLive(liveId); }
+
+  /** TV2: hẹn giờ trên Page (mặc định Page đầu tiên đang bật); nhớ buổi thuộc Page nào. */
+  async henLive({ page_id: pageId = null, ...o } = {}) {
+    const p = this.page(pageId || this.layPages()[0]?.pageId);
+    const r = await p.henLive(o);
+    this.liveCuaPage.set(r.id, p.pageId);
+    return r;
+  }
+
+  async doiGioLive(liveId, luc) { return this.pageCuaLive(liveId).doiGioLive(liveId, luc); }
+
+  async huyLiveHen(liveId) { return this.pageCuaLive(liveId).huyLiveHen(liveId); }
+
+  async docLive(liveId) { return this.pageCuaLive(liveId).docLive(liveId); }
+
+  async phatLiveHen(liveId) { return this.pageCuaLive(liveId).phatLiveHen(liveId); }
+
+  async dieuKienLive({ page_id: pageId = null } = {}) { return this.page(pageId || this.layPages()[0]?.pageId).dieuKienLive(); }
 
   async docBinhLuan(liveId, sauLuc) {
     const p = this.pageCuaLive(liveId);

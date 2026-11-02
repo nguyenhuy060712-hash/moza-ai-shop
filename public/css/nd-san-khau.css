@@ -120,3 +120,9 @@ body.nd-san-khau .main>.view{height:100%;max-width:none;margin:0}
 .nd-thu-luoi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;width:100%}
 .nd-thu-cot{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;min-width:0;overflow:hidden}
 .nd-thu-cot.dang{border-color:var(--clay)}
+
+/* VH1 (F-130, F-132, F-133): dải chung — vàng khi chỉ có cảnh báo; nút to bật lại micro sau khi tải lại trang; hỏi nối live */
+.nd-sk-nguy.vang{background:var(--amber);color:#1B1405}
+.nd-bat-lai-mic{position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:30;font-size:clamp(20px,2vw,30px);padding:18px 40px;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.nd-bat-lai-mic[hidden]{display:none}
+.nd-noi-lai{border:2px solid var(--amber-line);background:var(--amber-bg);border-radius:14px;padding:16px 20px;margin-bottom:18px}

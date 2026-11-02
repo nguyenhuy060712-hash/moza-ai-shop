@@ -2,153 +2,279 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
+<link rel="stylesheet" href="/font/phong.css"> <!-- phông trong máy (HT3), không cần mạng -->
 <title>Moza · Thanh chữ</title>
 <!--
-  Thanh chữ (SPEC.md #90): OBS đặt đè lên camera phòng live và màn hình sản phẩm. Nền trong suốt.
-  Hiện món đang giới thiệu (số, tên, giá, cách chốt) và người vừa chốt — lấy từ /ws, chỉ dữ liệu thật.
-  Bố cục chung (F-75, bản 3.4 — mốc sau chỉ điền vào đúng ô): nhãn AI góc trên phải (luôn hiện khi có phiên mà AI không tắt,
-  không có nút tắt — Luật AI Điều 11); bình chọn góc trên trái (BH6); dải "Tiếp theo" / đính chính ngay trên ô món (BH6, BH9);
-  ô món góc dưới trái; người vừa chốt góc dưới phải; cảm ơn chạy ngang đáy (BH6).
+  Thanh chữ (SPEC.md #90; bố cục F-145 — docs/16 mục 4.2, 4.14 Y9): OBS đặt đè lên camera phòng live và màn hình sản phẩm. Nền trong suốt.
+  Chỉ dữ liệu thật, lấy từ /ws (chỉ nghe `mhsp.*`, không gửi gì). Người xem điện thoại tắt tiếng, vào giữa chừng: 3 giây thấy đủ
+  món gì · giá · còn gì · đặt thế nào.
+
+  Khung dọc 1080×1920 — Facebook đè trên 0–200 và dưới 1440–1920, nội dung nằm trong y 200 → 1440. Bản gọn #171 (HT3, bản vẽ
+  docs/thiet-ke-obs 10–14): TỐI ĐA 3 LỚP — camera + thẻ món + MỘT lớp thay phiên (thẻ Z2 hoặc khung ảnh Z3); phụ đề, "vừa chốt" thoáng qua.
+    Z1 y 208 dải trạng thái (LIVE · Món 3/8 · huy hiệu "AI" nhỏ — luôn hiện khi có phiên mà AI không tắt, Luật AI Điều 11)
+    Z6 y 290 người vừa chốt (thoáng qua)
+    Z2 y 380 một thẻ thay phiên (đính chính F-105 đè mọi thẻ · câu hỏi của khách · hết hàng · cách đặt 2 bước · bình chọn · tiếp theo)
+    Z3 y 380 khung ảnh nhỏ bên phải (OBS đặt, không phải trang này — chỉ ở cảnh Cả hai; khi đó Z2 ẩn)
+    Z5 y ~1244 phụ đề ngay trên thẻ món · Z4 y 1380–1576 thẻ món nền kính gần trong suốt (01/11/2026, chủ dự án: thấp hơn, nhìn xuyên được) (không ảnh nhỏ; giá to + giá gạch / nhãn khi có giá thật F-158).
+  Khung ngang 1920×1080 "cột giữa": camera giữa; trái Z3 + Z2; phải Z4, Z5, Z6.
 -->
 <style>
+  :root {
+    --co-phu: 34px; --co-phu-de: 40px;
+    --nen-the: rgba(22,15,13,.84); --chu: #fff; --nhan: #ffb4a2; --nhan-do: #e8505b; --do-dam: #c93a45; --nau: #2b1d1a; --xanh: #2ecc71; --cam: #ff9f43;
+    /* ngang (mặc định) — "cột giữa" */
+    --z1-x: 560px; --z1-y: 24px; --z1-w: 800px;
+    --z2-x: 40px; --z2-y: 460px; --z2-w: 580px; --z2-h: 420px;
+    --z4-x: 1300px; --z4-y: 340px; --z4-w: 580px;
+    --z5-x: 1300px; --z5-y: 700px; --z5-w: 580px;
+    --z6-x: 1300px; --z6-y: 980px; --z6-w: 580px;
+    --cam-on-y: 900px;
+  }
+  html.doc {
+    --z1-x: 24px; --z1-y: 208px; --z1-w: 1032px;
+    --z2-x: 24px; --z2-y: 380px; --z2-w: 640px; --z2-h: 620px;
+    --z4-x: 24px; --z4-y: 1380px; --z4-w: 1032px; /* 01/11/2026: dời xuống thấp (chủ dự án) — đáy thẻ ~1576, chạm mép trên vùng bình luận Facebook */
+    --z5-x: 60px; --z5-y: 1234px; --z5-w: 960px;
+    --z6-x: 24px; --z6-y: 290px; --z6-w: 1032px;
+    --cam-on-y: 1010px;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif; }
-  #mon { position: absolute; left: 48px; bottom: 44px; display: flex; align-items: stretch; border-radius: 22px; overflow: hidden;
-    box-shadow: 0 10px 40px rgba(0,0,0,.35); transform: translateY(160%); transition: transform .5s cubic-bezier(.2,.8,.2,1); max-width: 1500px; }
-  #mon.hien { transform: none; }
-  #mon .so { background: #e8505b; color: #fff; font-size: 54px; font-weight: 900; padding: 18px 30px; display: flex; align-items: center; }
-  #mon .giua { background: rgba(255,255,255,.96); padding: 14px 32px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-  #mon .ten { font-size: 40px; font-weight: 800; color: #2b1d1a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #mon .chot { font-size: 30px; color: #8a766f; font-weight: 600; }
-  #mon .chot b { color: #e8505b; }
-  #mon .mau-nguoi { font-size: 26px; color: #5a4a44; font-weight: 700; }
-  #mon .mau-nguoi:empty { display: none; }
-  #mon .nguoi-chot { font-size: 26px; color: #e8505b; font-weight: 800; }
-  #mon .nguoi-chot:empty { display: none; }
-  #binh-chon { position: absolute; left: 48px; top: 28px; display: none; background: rgba(43,29,26,.9); color: #fff; font-size: 32px; font-weight: 800; padding: 12px 22px; border-radius: 14px; }
-  #binh-chon.hien { display: block; }
-  #binh-chon b { color: #ffb4a2; }
-  .tiep-theo { display: none; background: rgba(43,29,26,.88); color: #ffb4a2; font-size: 30px; font-weight: 800; padding: 8px 20px; border-radius: 12px; }
-  .tiep-theo.hien { display: block; }
-  #cam-on.hien { display: block; overflow: hidden; background: rgba(232,80,91,.92); color: #fff; font-size: 34px; font-weight: 800; padding: 10px 0; white-space: nowrap; }
-  #cam-on span { display: inline-block; padding-left: 100%; animation: chay-ngang 22s linear infinite; }
-  @keyframes chay-ngang { to { transform: translateX(-100%); } }
-  #mon .gia { background: #2b1d1a; color: #ffb4a2; font-size: 50px; font-weight: 900; padding: 18px 32px; display: flex; align-items: center; }
-  #nhan-ai { position: absolute; top: 28px; right: 36px; display: none; align-items: center; gap: 10px; background: rgba(20,14,12,.62);
-    color: #fff; font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 999px; letter-spacing: .2px; }
-  #nhan-ai.hien { display: flex; }
-  #nhan-ai::before { content: 'AI'; background: #fff; color: #2b1d1a; font-size: 17px; font-weight: 900; border-radius: 6px; padding: 1px 6px; }
-  #binh-chon { position: absolute; top: 28px; left: 36px; display: none; }
-  #tren-mon { position: absolute; left: 48px; bottom: 176px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
-  #cam-on { position: absolute; left: 0; right: 0; bottom: 0; display: none; }
-  /* F-105: dòng đính chính do máy điền — con số chuẩn khi Mai lỡ nói sai (12 giây, người xem có độ trễ 15 giây vẫn thấy). */
-  #dinh-chinh { position: absolute; left: 48px; right: 48px; top: 96px; display: none; background: #fff; color: #2b1d1a; border-left: 14px solid #e8505b;
-    font-size: 40px; font-weight: 900; padding: 16px 28px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
-  #dinh-chinh.hien { display: block; }
-  #chot { position: absolute; right: 48px; bottom: 44px; display: flex; flex-direction: column; gap: 14px; align-items: flex-end; }
-  .bao { background: rgba(43,29,26,.92); color: #fff; font-size: 36px; font-weight: 700; padding: 16px 28px; border-radius: 18px;
-    animation: vao .4s ease-out, ra .5s ease-in 5.5s forwards; }
-  .bao b { color: #ffb4a2; }
-  @keyframes vao { from { transform: translateX(120%); } to { transform: none; } }
-  @keyframes ra { to { opacity: 0; transform: translateY(20px); } }
-
-  /* ---------- Khung dọc 9:16 (1080×1920) ----------
-     Trên điện thoại, bình luận của Facebook phủ phần dưới khung live → ô món, người vừa chốt, đính chính dồn lên nửa trên. */
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; color: var(--chu);
+    font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif; font-weight: 600; }
   html.doc, html.doc body { width: 1080px; height: 1920px; }
   body { position: relative; } /* khung bám theo trang 1080×1920 / 1920×1080, không theo cửa sổ trình duyệt */
-  html.doc #cam-on { top: 76px; bottom: auto; }
-  html.doc #mon { left: 32px; right: 32px; top: 140px; bottom: auto; max-width: none; transform: translateY(-260%); }
-  html.doc #mon.hien { transform: none; }
-  html.doc #mon .so { font-size: 46px; padding: 14px 22px; }
-  html.doc #mon .giua { padding: 12px 22px; flex: 1; }
-  html.doc #mon .ten { font-size: 36px; }
-  html.doc #mon .chot { font-size: 27px; }
-  html.doc #mon .gia { font-size: 42px; padding: 14px 22px; }
-  html.doc #tren-mon { left: 32px; top: 330px; bottom: auto; }
-  html.doc #dinh-chinh { left: 32px; right: 32px; top: 440px; font-size: 38px; }
-  html.doc #chot { right: 32px; top: 600px; bottom: auto; }
-  html.doc .bao { font-size: 32px; padding: 12px 22px; }
+  .cat2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .mot { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Z1 dải trạng thái */
+  #dai { position: absolute; left: var(--z1-x); top: var(--z1-y); width: var(--z1-w); height: 56px; display: flex; align-items: center; gap: 12px; }
+  #dai > * { white-space: nowrap; flex: none; }
+  #dai .live { display: none; height: 52px; align-items: center; gap: 10px; background: var(--nhan-do); color: #fff; font-size: 26px; font-weight: 800; padding: 0 20px; border-radius: 14px; }
+  #dai .live::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  #dai .live.hien { display: inline-flex; }
+  #tien-trinh { height: 52px; display: inline-flex; align-items: center; background: var(--nen-the); font-size: 26px; font-weight: 800; padding: 0 20px; border-radius: 14px; }
+  #tien-trinh:empty { display: none; }
+  /* #171: chỉ huy hiệu "AI" nhỏ ở góc phải (bỏ chữ "Trợ lý AI · Phụ trách…" — câu đầy đủ ở aria-label). Không có nút tắt. */
+  #nhan-ai { margin-left: auto; display: none; height: 44px; align-items: center; padding: 0 10px; border-radius: 14px; background: rgba(22,15,13,.55); }
+  #nhan-ai.hien { display: inline-flex; }
+  #nhan-ai b { background: #fff; color: var(--nau); border-radius: 6px; padding: 0 7px; font-size: 20px; font-weight: 900; line-height: 1.4; }
+
+  /* Z2 một thẻ mỗi lúc */
+  #z2 { position: absolute; left: var(--z2-x); top: var(--z2-y); width: var(--z2-w); max-height: var(--z2-h); }
+  html.canh-san_pham #z2 { display: none; } /* cảnh Sản phẩm: thẻ thay phiên không che hình món */
+  html.doc.canh-ca_hai #z2 { display: none; } /* #171: khung ảnh Z3 đang hiện → không thêm lớp (máy chủ giữ thẻ trong hàng chờ) */
+  #z2 > div { display: none; }
+  #z2 > div.dang { display: block; animation: vao-trai .45s cubic-bezier(.2,.8,.2,1); }
+  .the { background: var(--nen-the); border-radius: 26px; padding: 26px 30px; max-height: var(--z2-h); overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+  .the .dau { font-size: 26px; font-weight: 800; color: var(--nhan); margin-bottom: 14px; letter-spacing: .3px; }
+  .the.cach-dat .dau { text-transform: uppercase; }
+  .the .lon { font-size: 34px; font-weight: 700; line-height: 1.3; }
+  .the .dong { font-size: 30px; font-weight: 700; line-height: 1.3; display: flex; gap: 16px; align-items: flex-start; margin: 10px 0; }
+  .the .dong b { color: var(--nhan); font-weight: 900; }
+  .the.cach-dat .dong > span:first-child { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--nhan-do); display: grid; place-items: center; font-size: 26px; font-weight: 900; }
+  .the .nho { font-size: 28px; color: #e9d9d3; margin-top: 8px; }
+  .the.binh-luan { border-left: 10px solid var(--nhan); }
+  .the.het-hang { border-left: 10px solid var(--nhan-do); }
+  #binh-chon b { color: var(--nhan); }
+  /* F-105: đính chính do máy điền — đè mọi thẻ, kể cả ở cảnh Sản phẩm (12 giây). */
+  #dinh-chinh { position: absolute; left: var(--z2-x); top: var(--z2-y); width: var(--z2-w); display: none; z-index: 3; background: #fff; color: var(--nau);
+    border-left: 14px solid var(--nhan-do); font-size: 38px; font-weight: 900; padding: 16px 28px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  #dinh-chinh.hien { display: block; }
+
+  /* Z4 thẻ món (#171): số · tên 1 dòng · "Còn: …" · câu bình luận mẫu · ô giá. Không ảnh nhỏ. Ô giá: giá bán to; giá gạch + nhãn nhỏ
+     ("Giá live" / "−13 %") CHỈ khi máy chủ gửi giá thật (F-93, F-76 — F-158), trang không tự tính. */
+  /* Nền kính gần trong suốt (chủ dự án 01/11/2026): nhìn xuyên thấy món / người mẫu phía sau; chữ trắng có viền bóng để vẫn rõ trên nền sáng. */
+  #mon { position: absolute; left: var(--z4-x); top: var(--z4-y); width: var(--z4-w); display: flex; align-items: stretch; border-radius: 26px; overflow: hidden;
+    background: rgba(20,14,12,.34); border: 2px solid rgba(255,255,255,.28); color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.9);
+    opacity: 0; transform: translateY(30px); transition: opacity .4s, transform .5s cubic-bezier(.2,.8,.2,1); }
+  html.doc #mon { height: 196px; }
+  #mon.hien { opacity: 1; transform: none; }
+  html.canh-sap_bat_dau #mon, html.canh-cam_on_buoi #mon { display: none; }
+  #mon .giua { flex: 1; min-width: 0; padding: 16px 24px; display: flex; flex-direction: column; justify-content: space-around; }
+  #mon .hang1 { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+  #mon .so { flex: none; background: var(--nhan-do); color: #fff; font-size: 44px; font-weight: 900; padding: 0 14px; border-radius: 12px; line-height: 60px; }
+  #mon .ten { font-size: 42px; font-weight: 800; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mon .con { font-size: 29px; font-weight: 700; color: #f3e6e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mon .con:empty, html.mat-noi #mon .con { display: none; } /* mất kết nối: ẩn số còn, không giữ số cũ (docs/16 mục 6.9) */
+  #mon .con .sap-het { color: #ffc27a; }
+  #mon .chot { align-self: flex-start; max-width: 100%; font-size: 30px; font-weight: 700; background: rgba(255,255,255,.18); border-radius: 12px; padding: 6px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mon .chot:empty { display: none; }
+  #mon .chot b { color: var(--nhan); font-weight: 900; }
+  #mon .phu { font-size: 24px; color: #eadbd5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mon .phu:empty, html.doc #mon .phu { display: none; } /* dọc: thẻ chỉ 3 dòng (#171) */
+  #mon .o-gia { flex: none; width: 240px; background: rgba(43,29,26,.55); color: var(--nhan); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px; }
+  #mon .gia { display: block; max-width: 100%; overflow: hidden; text-align: center; font-size: 66px; font-weight: 900; line-height: 1; white-space: nowrap; }
+  #mon .gia.het { color: #fff; background: var(--nhan-do); font-size: 36px; padding: 8px 14px; border-radius: 12px; }
+  #mon .gia-cu { font-size: 28px; color: rgba(255,255,255,.55); font-weight: 600; }
+  #mon .giam { font-size: 22px; color: #fff; font-weight: 800; background: var(--nhan-do); padding: 2px 12px; border-radius: 8px; }
+  #mon .gia-cu:empty, #mon .giam:empty { display: none; }
+  html:not(.doc) #mon { flex-direction: column; }
+  html:not(.doc) #mon .ten { font-size: 40px; }
+  html:not(.doc) #mon .o-gia { width: auto; flex-direction: row; gap: 18px; padding: 12px 24px; }
+  html:not(.doc) #mon .gia { font-size: 60px; }
+
+  /* Z5 phụ đề — 2 dòng */
+  #phu-de { position: absolute; left: var(--z5-x); top: var(--z5-y); width: var(--z5-w); min-height: 130px; display: flex; align-items: flex-end; opacity: 0; transition: opacity .3s; }
+  #phu-de.hien { opacity: 1; }
+  #phu-de.mo { opacity: 0; transition: opacity 1.5s; }
+  #phu-de > div { background: rgba(0,0,0,.55); border-radius: 14px; padding: 10px 20px; font-size: var(--co-phu-de); font-weight: 700; line-height: 1.25;
+    text-shadow: 0 2px 4px #000, 0 0 2px #000; white-space: pre-line; }
+  #phu-de b { color: var(--nhan); margin-right: 10px; }
+  html:not(.doc) #phu-de > div { font-size: 30px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  /* Dọc (#171): chữ giữa, nền ôm từng dòng, ngay trên thẻ món; không ghi "Mai:" (huy hiệu AI đã ở Z1). */
+  html.doc #phu-de { justify-content: center; }
+  html.doc #phu-de > div { background: none; padding: 0; border-radius: 0; text-align: center; line-height: 1.5; text-shadow: none; }
+  html.doc #phu-de span { background: rgba(0,0,0,.72); padding: 4px 14px; border-radius: 10px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+  /* Z6 người vừa chốt (gom) — dọc: viên xanh ở trên, thoáng qua (#171) */
+  #chot { position: absolute; left: var(--z6-x); top: var(--z6-y); width: var(--z6-w); height: 76px; }
+  .bao { position: absolute; left: 0; top: 0; max-width: 100%; background: rgba(43,29,26,.92); color: #fff; font-size: 34px; font-weight: 700; padding: 14px 26px; border-radius: 18px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: vao-trai .4s ease-out, ra .5s ease-in 5.5s forwards; }
+  .bao b { color: var(--nhan); }
+  html.doc .bao { background: var(--xanh); font-size: 28px; font-weight: 800; padding: 12px 22px; box-shadow: 0 8px 26px rgba(0,0,0,.3); }
+  html.doc .bao b { color: #fff; }
+  #cam-on { position: absolute; left: 0; right: 0; top: var(--cam-on-y); display: none; }
+  #cam-on.hien { display: block; overflow: hidden; background: rgba(232,80,91,.92); color: #fff; font-size: 32px; font-weight: 800; padding: 8px 0; white-space: nowrap; }
+  #cam-on span { display: inline-block; padding-left: 100%; animation: chay-ngang 22s linear infinite; }
+  html:not(.doc) #cam-on { top: auto; bottom: 0; }
+
+  @keyframes chay-ngang { to { transform: translateX(-100%); } }
+  @keyframes vao-trai { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes ra { to { opacity: 0; transform: translateY(20px); } }
+  /* Luồng yếu (mhsp.hieu_ung 'it'): không trượt / chạy ngang, đổi tức thì. */
+  html.it *, html.it *::before { animation: none !important; transition: none !important; }
+  html.it #cam-on span { padding-left: 0; }
 </style>
 </head>
 <body>
-<div id="nhan-ai"></div>
-<div id="binh-chon"></div>
-<div id="tren-mon"></div>
-<div id="cam-on"></div>
+<div id="dai"><span class="live">LIVE</span><span id="tien-trinh"></span><div id="nhan-ai" role="img"></div></div>
+<div id="z2">
+  <div id="the"></div>
+  <div id="binh-chon" class="the"></div>
+</div>
 <div id="dinh-chinh" role="status"></div>
-<div id="mon"><div class="so"></div><div class="giua"><div class="ten"></div><div class="chot"></div><div class="mau-nguoi"></div><div class="nguoi-chot"></div></div><div class="gia"></div></div>
+<div id="mon"><div class="giua">
+  <div class="hang1"><span class="so"></span><div class="ten"></div></div>
+  <div class="con"></div><div class="chot"></div><div class="phu"></div>
+</div><div class="o-gia"><b class="gia"></b><s class="gia-cu"></s><small class="giam"></small></div></div>
+<div id="phu-de" aria-live="polite"><div></div></div>
+<div id="cam-on"></div>
 <div id="chot"></div>
 <script>
 'use strict';
 (() => {
-  const mon = document.getElementById('mon');
-  const chot = document.getElementById('chot');
-  const nhanAi = document.getElementById('nhan-ai');
+  const $ = (id) => document.getElementById(id);
+  const el = (the, lop, con = []) => {
+    const e = document.createElement(the);
+    if (lop) e.className = lop;
+    for (const c of [].concat(con)) if (c != null && c !== false && c !== '') e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return e;
+  };
+  const goc = document.documentElement;
+
+  /* ---------- Z1 ---------- */
+  const nhanAi = $('nhan-ai');
   function hienNhanAi(n) {
     if (!n) return;
-    nhanAi.textContent = n.chu || '';
+    nhanAi.replaceChildren(el('b', '', n.chu || 'AI'));
+    nhanAi.setAttribute('aria-label', n.mo_ta || 'Trợ lý AI');
     nhanAi.classList.toggle('hien', !!n.hien);
   }
+  function hienTrangThai(t) {
+    if (!t) return;
+    document.querySelector('#dai .live').classList.toggle('hien', !!t.dang_live);
+    $('tien-trinh').textContent = t.dang_live && t.tong_mon ? `Món ${Math.max(1, t.mon_thu)}/${t.tong_mon}` : '';
+    for (const c of [...goc.classList]) if (c.startsWith('canh-')) goc.classList.remove(c);
+    if (t.canh) goc.classList.add(`canh-${t.canh}`);
+  }
+
+  /* ---------- Z4 thẻ món ---------- */
+  /** Chữ không vừa ô → thu cỡ từng bước 4px (tối thiểu 30px). */
+  function vuaO(e, toiThieu = 30) {
+    e.style.fontSize = '';
+    let co = parseFloat(getComputedStyle(e).fontSize);
+    while (e.scrollWidth > e.clientWidth && co > toiThieu) { co -= 4; e.style.fontSize = `${co}px`; }
+  }
+  const mon = $('mon');
   const q = (s) => mon.querySelector(s);
   function hienMon(h) {
     const s = h.san_pham;
     if (h.mau === 'cho') { mon.classList.remove('hien'); return; }
-    if (!s) return; // danh sách: giữ món cũ
-    q('.so').textContent = `Số ${s.so}`;
+    if (!s) return; // danh sách, sắp bắt đầu: giữ món cũ
+    q('.so').textContent = s.so;
     q('.ten').textContent = s.ten;
-    q('.chot').replaceChildren('Bình luận ', Object.assign(document.createElement('b'), { textContent: s.cu_phap }), ' để đặt', ...(s.doi_tra ? [' · ', s.doi_tra] : [])); // F-95
-    q('.gia').textContent = s.nhan_gia ? `${s.gia} · tới hết buổi` : s.gia; // F-93: giá live
-    q('.mau-nguoi').textContent = s.mau_nguoi || '';
-    q('.nguoi-chot').textContent = [s.nguoi_chot ? `${s.nguoi_chot} người chốt buổi này` : '', s.vua_size || ''].filter(Boolean).join(' · '); // F-100
+    const gia = q('.gia');
+    gia.className = s.het ? 'gia het' : 'gia';
+    // #171: giá viết ngắn ("399k", "1,2tr" — máy chủ tính từ số thật), còn không vừa ô thì tự thu chữ.
+    gia.textContent = s.het ? 'Hết hàng' : s.gia_ngan || s.gia;
+    vuaO(gia);
+    // F-158: giá gạch + nhãn nhỏ chỉ khi máy chủ gửi (giá live F-93 / giá gốc có bằng chứng F-76).
+    q('.gia-cu').textContent = !s.het && s.gia_goc ? s.gia_goc_ngan || s.gia_goc : '';
+    q('.giam').textContent = !s.het && s.nhan_gia_ngan ? s.nhan_gia_ngan : '';
+    // F-148: "Còn: Đỏ M·L · Trắng S (2)" — chỉ từ kho; sắp hết chữ cam.
+    const con = s.con_dong || [];
+    // #171: tô cam đúng size còn ≤ 3 (mảnh `phan`); bản máy chủ cũ không có `phan` thì tô cả cụm màu.
+    const cum = (x) => (x.phan ? x.phan.map((p) => el('span', p.sap_het ? 'sap-het' : '', p.chu)) : [el('span', x.sap_het ? 'sap-het' : '', x.chu)]);
+    q('.con').replaceChildren(...(s.het || !con.length ? [] : ['Còn: ', ...con.flatMap((x, i) => [i ? ' · ' : '', ...cum(x)])]));
+    // F-147: cú pháp mẫu đúng món; hết sạch → không ghi.
+    const mau = s.cu_phap_mau || (s.het ? null : s.cu_phap);
+    q('.chot').replaceChildren(...(mau ? ['💬 Bình luận: ', el('b', '', mau)] : []));
+    q('.phu').textContent = [s.mau_nguoi, s.nguoi_chot ? `${s.nguoi_chot} người chốt buổi này` : '', s.vua_size, s.doi_tra].filter(Boolean).join(' · '); // F-82, F-83, F-100, F-95 (khung ngang)
     mon.classList.add('hien');
   }
-  // F-83: dòng cảm ơn người chốt chạy ngang đáy (chỉ tên gọi, không món, không tiền).
-  const camOn = document.getElementById('cam-on');
-  let henCamOn = null;
-  function hienCamOn(m) {
-    if (!m?.ten?.length) return;
-    camOn.replaceChildren(Object.assign(document.createElement('span'), { textContent: `Cảm ơn ${m.ten.join(', ')} đã chốt đơn buổi này 🙏` }));
-    camOn.classList.add('hien');
-    clearTimeout(henCamOn);
-    henCamOn = setTimeout(() => camOn.classList.remove('hien'), (m.giay || 45) * 1000);
+
+  /* ---------- Z2 một thẻ ---------- */
+  const z2The = $('the');
+  const binhChon = $('binh-chon');
+  let theHien = null; // loại thẻ đang hiện
+  let henThe = null;
+  function veZ2() {
+    // Ưu tiên: thẻ của Đạo diễn > bình chọn đang mở.
+    const coThe = !!theHien;
+    z2The.classList.toggle('dang', coThe);
+    binhChon.classList.toggle('dang', !coThe && binhChon.dataset.hien === '1');
   }
-  // F-85: "Tiếp theo: váy số 15" ngay trên ô món.
-  const trenMon = document.getElementById('tren-mon');
-  const eTiep = Object.assign(document.createElement('div'), { className: 'tiep-theo' });
-  trenMon.append(eTiep);
-  function hienTiepTheo(m) {
-    eTiep.textContent = m?.chu || '';
-    eTiep.classList.toggle('hien', !!m?.chu);
+  function noiDungThe(t) {
+    if (t.loai === 'cach_dat') {
+      return el('div', 'the cach-dat', [el('div', 'dau', t.tieu_de || 'Cách đặt hàng'),
+        ...t.dong.map((d) => el('div', 'dong', [el('span', '', d.so), el('span', '', [d.chu, d.dam ? ' ' : '', d.dam ? el('b', '', d.dam) : null])]))]);
+    }
+    if (t.loai === 'binh_luan') return el('div', 'the binh-luan', [el('div', 'dau', `💬 ${t.ten || 'Một bạn'} hỏi`), el('div', 'lon cat2', t.noi_dung)]);
+    if (t.loai === 'het_hang') {
+      return el('div', 'the het-hang', [el('div', 'dau', 'Vừa hết hàng'), el('div', 'lon cat2', `Số ${t.so} · ${t.ten}`),
+        ...(t.thay?.length ? [el('div', 'nho', 'Xem thay:'), ...t.thay.map((x) => el('div', 'dong', [el('b', '', `Số ${x.so}`), el('span', 'mot', `${x.ten} · ${x.gia}`)]))] : [])]);
+    }
+    if (t.loai === 'tiep_theo') return el('div', 'the', [el('div', 'dau', 'Tiếp theo'), el('div', 'lon cat2', t.ten || t.chu)]);
+    return el('div', 'the', [el('div', 'lon cat2', t.chu || '')]);
+  }
+  function hienThe(t) {
+    z2The.replaceChildren(noiDungThe(t));
+    theHien = t.loai;
+    z2The.classList.remove('dang');
+    void z2The.offsetWidth; // chạy lại hiệu ứng vào
+    clearTimeout(henThe);
+    henThe = setTimeout(() => { theHien = null; veZ2(); }, (t.giay || 8) * 1000 + 500); // máy chủ cũng báo ẩn; đây là chốt chặn
+    veZ2();
+  }
+  function anThe(m) {
+    if (m.loai === '*' || m.loai === theHien) { theHien = null; clearTimeout(henThe); veZ2(); }
   }
   // F-86: "Bình chọn: A · Be 12 | B · Đen 9 · còn 34 giây"; hết giờ "Be thắng!" 20 giây.
-  const binhChon = document.getElementById('binh-chon');
   let henBc = null;
   function hienBinhChon(m) {
     clearTimeout(henBc);
+    let noi = null;
     if (m?.dang) {
-      binhChon.replaceChildren('Bình chọn: ', ...m.lua_chon.flatMap((x, i) => [i ? ' | ' : '', Object.assign(document.createElement('b'), { textContent: `${x.chu} · ${x.mau}` }), ` ${x.phieu}`]), ` · còn ${m.con_giay} giây`);
-      binhChon.classList.add('hien');
+      noi = [el('div', 'dau', `Bình chọn · còn ${m.con_giay} giây`), el('div', 'lon', m.lua_chon.flatMap((x, i) => [i ? ' | ' : '', el('b', '', `${x.chu} · ${x.mau}`), ` ${x.phieu}`]))];
     } else if (m?.ket_qua && new Date(m.ket_qua.hien_den) > new Date()) {
-      binhChon.textContent = m.ket_qua.thang ? `${m.ket_qua.thang} thắng!` : 'Hòa — người dẫn chọn';
-      binhChon.classList.add('hien');
-      henBc = setTimeout(() => binhChon.classList.remove('hien'), new Date(m.ket_qua.hien_den) - new Date());
-    } else binhChon.classList.remove('hien');
+      noi = [el('div', 'dau', 'Bình chọn'), el('div', 'lon', m.ket_qua.thang ? `${m.ket_qua.thang} thắng!` : 'Hòa — người dẫn chọn')];
+      henBc = setTimeout(() => { binhChon.dataset.hien = '0'; veZ2(); }, new Date(m.ket_qua.hien_den) - new Date());
+    }
+    binhChon.replaceChildren(...(noi || []));
+    binhChon.dataset.hien = noi ? '1' : '0';
+    veZ2();
   }
-  function baoChot(m) {
-    const d = document.createElement('div');
-    d.className = 'bao';
-    d.append('🎉 ', Object.assign(document.createElement('b'), { textContent: m.ten || 'Một bạn' }), ` vừa chốt ${m.mon || ''}`.trimEnd());
-    chot.append(d);
-    while (chot.children.length > 3) chot.firstChild.remove();
-    setTimeout(() => d.remove(), 6200);
-  }
-  // Khung dọc 9:16 (mặc định, 1080×1920) hoặc ngang 16:9 — theo Cài đặt → OBS; đổi là trang đổi bố cục ngay.
-  const datKhung = (k) => document.documentElement.classList.toggle('doc', k !== 'ngang');
-  datKhung(new URLSearchParams(location.search).get('khung') || 'doc');
-  async function taiLai() {
-    try { const r = await fetch('/api/man-hinh'); if (r.ok) { const j = await r.json(); datKhung(j.obs_cai_dat?.khung); hienMon(j.hien); hienNhanAi(j.nhan_ai); hienTiepTheo(j.tiep_theo); } } catch { /* chưa chạy */ }
-  }
-  const dinhChinh = document.getElementById('dinh-chinh');
+  const dinhChinh = $('dinh-chinh');
   let henDc = null;
   function hienDinhChinh(m) {
     dinhChinh.textContent = m.chu;
@@ -156,24 +282,94 @@
     clearTimeout(henDc);
     henDc = setTimeout(() => dinhChinh.classList.remove('hien'), (m.giay || 12) * 1000);
   }
+
+  /* ---------- Z5 phụ đề ---------- */
+  const phuDe = $('phu-de');
+  let henPd = null;
+  function hienPhuDe(m) {
+    clearTimeout(henPd);
+    if (m.xong || !m.chu) {
+      phuDe.classList.add('mo');
+      henPd = setTimeout(() => phuDe.classList.remove('hien', 'mo'), 1500);
+      return;
+    }
+    // Dọc: 2 dòng máy chủ ngắt sẵn, nền ôm chữ. Ngang: cột hẹp tự ngắt dòng (bỏ chỗ ngắt 42 ký tự), có tên người nói.
+    phuDe.firstElementChild.replaceChildren(...(goc.classList.contains('doc') ? [el('span', '', m.chu)] : [el('b', '', `${m.ai || 'Mai'}:`), m.chu.replace(/\n/g, ' ')]));
+    phuDe.classList.remove('mo');
+    phuDe.classList.add('hien');
+    henPd = setTimeout(() => phuDe.classList.add('mo'), 8000); // chốt chặn khi lỡ tin "xong"
+  }
+
+  /* ---------- Z6 vừa chốt + cảm ơn ---------- */
+  const chot = $('chot');
+  let ting = false;
+  function keuTing() {
+    // F-150, Q5: tiếng "ting" ngắn dựng bằng mã (không tải tệp ngoài), chỉ khi Cài đặt → OBS bật.
+    if (!ting) return;
+    try {
+      const ac = keuTing.ac || (keuTing.ac = new AudioContext());
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.frequency.value = 1320;
+      g.gain.setValueAtTime(0.18, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.35);
+      o.connect(g).connect(ac.destination);
+      o.start();
+      o.stop(ac.currentTime + 0.36);
+    } catch { /* không có âm thanh */ }
+  }
+  function baoChot(m) {
+    const d = m.gom
+      ? el('div', 'bao', ['✔ ', el('b', '', `${m.gom} bạn`), ` vừa chốt${m.mon ? ` ${m.mon}` : ''}`])
+      : el('div', 'bao', ['✔ ', el('b', '', m.ten || 'Một bạn'), ` vừa chốt ${m.mon || ''}`.trimEnd()]);
+    chot.replaceChildren(d);
+    keuTing();
+    setTimeout(() => d.remove(), 6200);
+  }
+  const camOn = $('cam-on');
+  let henCamOn = null;
+  function hienCamOn(m) {
+    if (!m?.ten?.length) return;
+    camOn.replaceChildren(el('span', '', `Cảm ơn ${m.ten.join(', ')} đã chốt đơn buổi này 🙏`));
+    camOn.classList.add('hien');
+    clearTimeout(henCamOn);
+    henCamOn = setTimeout(() => camOn.classList.remove('hien'), (m.giay || 45) * 1000);
+  }
+
+  /* ---------- khung, nối ---------- */
+  // Khung dọc 9:16 (mặc định, 1080×1920) hoặc ngang 16:9 — theo Cài đặt → OBS; đổi là trang đổi bố cục ngay.
+  const datKhung = (k) => goc.classList.toggle('doc', k !== 'ngang');
+  const thamSo = new URLSearchParams(location.search);
+  datKhung(thamSo.get('khung') || 'doc');
+  async function taiLai() {
+    try {
+      const r = await fetch('/api/man-hinh');
+      if (!r.ok) return;
+      const j = await r.json();
+      datKhung(j.obs_cai_dat?.khung);
+      ting = !!j.obs_cai_dat?.ting && thamSo.get('xem_truoc') !== '1';
+      hienMon(j.hien);
+      hienNhanAi(j.nhan_ai);
+      hienTrangThai(j.song);
+    } catch { /* chưa chạy */ }
+  }
+  const XU_LY = {
+    'mhsp.hien': hienMon, 'mhsp.chot': baoChot, 'mhsp.nhan_ai': hienNhanAi, 'mhsp.cam_on': hienCamOn, 'mhsp.binh_chon': hienBinhChon,
+    'mhsp.dinh_chinh': hienDinhChinh, 'mhsp.khung': (m) => datKhung(m.khung), 'mhsp.trang_thai': hienTrangThai, 'mhsp.the': hienThe,
+    'mhsp.an_the': anThe, 'mhsp.phu_de': hienPhuDe, 'mhsp.hieu_ung': (m) => goc.classList.toggle('it', m.kieu === 'it'),
+    'mhsp.cai_dat': (m) => { ting = !!m.ting && thamSo.get('xem_truoc') !== '1'; },
+  };
   let lanThu = 0;
   function noi() {
-    const ws = new WebSocket(`ws://${location.host}/ws`);
-    ws.onopen = () => { lanThu = 0; taiLai(); };
+    const ws = new WebSocket(`ws://${location.host}/ws?kenh=obs`);
+    ws.onopen = () => { lanThu = 0; goc.classList.remove('mat-noi'); taiLai(); };
     ws.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
-      if (m.type === 'mhsp.hien') hienMon(m);
-      else if (m.type === 'mhsp.chot') baoChot(m);
-      else if (m.type === 'mhsp.nhan_ai') hienNhanAi(m);
-      else if (m.type === 'mhsp.cam_on') hienCamOn(m);
-      else if (m.type === 'mhsp.tiep_theo') hienTiepTheo(m);
-      else if (m.type === 'mhsp.binh_chon') hienBinhChon(m);
-      else if (m.type === 'mhsp.dinh_chinh') hienDinhChinh(m);
-      else if (m.type === 'mhsp.khung') datKhung(m.khung);
+      XU_LY[m.type]?.(m);
     };
-    ws.onclose = () => setTimeout(noi, Math.min(10000, 1000 * 2 ** lanThu++));
+    ws.onclose = () => { goc.classList.add('mat-noi'); setTimeout(noi, Math.min(10000, 1000 * 2 ** lanThu++)); };
   }
   noi();
 })();

@@ -12,6 +12,8 @@ const TEN_QUYEN = {
   pages_read_user_content: 'Đọc nội dung người dùng đăng trên Page',
   pages_manage_metadata: 'Nhận webhook của Page',
   pages_show_list: 'Thấy danh sách Page',
+  // HT2 (#170): tùy chọn — có thì nút "Lên sóng" tự tạo buổi live trên Page (cách A), không có vẫn dùng khóa luồng dán trong OBS.
+  pages_manage_posts: 'Tự tạo buổi live (Lên sóng một nút) — tùy chọn',
 };
 
 const TEN_WEBHOOK = {
@@ -54,7 +56,8 @@ function veQuyen(ds) {
   return h('table', { class: 'bang-quyen' },
     h('tbody', {}, ds.map((q) => h('tr', {},
       h('td', {}, h('code', {}, q.quyen)), h('td', {}, TEN_QUYEN[q.quyen] || ''),
-      h('td', {}, q.co == null ? h('span', { class: 'chip mute' }, 'Chưa kiểm') : q.co ? h('span', { class: 'chip ok' }, 'Có') : h('span', { class: 'chip bad' }, 'Thiếu'))))));
+      h('td', {}, q.co == null ? h('span', { class: 'chip mute' }, 'Chưa kiểm') : q.co ? h('span', { class: 'chip ok' }, 'Có')
+        : q.tuy_chon ? h('span', { class: 'chip mute', title: 'Không bắt buộc: thiếu thì Lên sóng dùng khóa luồng đã dán trong OBS' }, 'Chưa có (tùy chọn)') : h('span', { class: 'chip bad' }, 'Thiếu'))))));
 }
 
 function veTrangThai(tt) {
@@ -98,7 +101,7 @@ function vePages(tt, kiemTra, ve) {
         bo),
       k?.loi && h('p', { class: 'loi' }, k.loi),
       k?.het_han && h('p', { class: 'hint' }, `Mã Page: ${k.het_han}.`),
-      k && veQuyen(k.quyen));
+      k && veQuyen([...k.quyen, ...(k.quyen_tuy_chon || [])]));
   }));
 }
 

@@ -116,7 +116,7 @@ test('hợp đồng đủ hàm ở cả hai bản; mọi hành vi Meta có ngu�
   }
   const bang = require('../server/facebook/hanh-vi-meta.json');
   const trangThai = ['tai_lieu', 'mau_thuan', 'chua_kiem_chung', 'da_thu_nguoi_thu', 'da_thu_khach_la'];
-  assert.equal(bang.hanh_vi.length, 26);
+  assert.equal(bang.hanh_vi.length, 33); // HT2: H27 tạo live, H28 kết thúc live (F-155); TV2: H29–H33 hẹn giờ / dời / hủy / địa chỉ phát / phát buổi hẹn
   for (const h of bang.hanh_vi) {
     assert.ok(trangThai.includes(h.trang_thai), `${h.id}: trạng thái lạ`);
     assert.ok(h.nguon.length, `${h.id}: thiếu nguồn`);

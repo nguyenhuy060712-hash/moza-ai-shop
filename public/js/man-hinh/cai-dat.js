@@ -2,14 +2,15 @@
 // Khóa API: trình duyệt chỉ thấy "đã có / chưa có" và 4 ký tự cuối; khóa thật chỉ nằm trong .env.
 
 import { api } from '../api.js';
-import { h, toast, gioPhut, dangLam, duongCon, goiY } from '../ui.js';
+import { h, toast, dangLam, duongCon, goiY } from '../ui.js';
 import { datTyGia, tien, docTien } from '../dinh-dang.js';
 import * as troLyAi from './agent.js';
-import { veCanXuLy, veAiKenh } from './cai-dat-ai-kenh.js';
+import { veCanXuLy, veAiKenh, toiKhoi } from './cai-dat-ai-kenh.js';
 import { veFacebook } from './cai-dat-facebook.js';
 import { veGiongMai } from './cai-dat-giong.js';
 import { veDoiAi } from './cai-dat-doi-ai.js';
 import { veObs } from './cai-dat-obs.js';
+import { veSaoLuu, vePin } from './cai-dat-sao-luu.js';
 
 const NHA_KHOA = [
   { nha: 'gemini', ten: 'Google Gemini', lay: 'https://aistudio.google.com/apikey',
@@ -20,7 +21,7 @@ const NHA_KHOA = [
     ghiChu: 'Không bắt buộc: máy đọc giọng thứ hai cho Đội AI và người dẫn giả (giọng tiếng Việt chọn ở Cài đặt → Đội AI dẫn → Giọng ElevenLabs). Tính tiền theo ký tự.' },
 ];
 
-const MUC = { 'Bán hàng': 'ban-hang', 'Khóa AI': 'khoa-ai', Facebook: 'facebook', 'Lịch live': 'lich-live', 'Phần mềm': 'phan-mem' };
+const MUC = { 'Sao lưu': 'sao-luu', 'Mã PIN': 'ma-pin', 'Bán hàng': 'ban-hang', 'Khóa AI': 'khoa-ai', Facebook: 'facebook', 'Lịch live': 'lich-live', 'Phần mềm': 'phan-mem' };
 function phan(tieuDe, moTa, ...noiDung) {
   return h('section', { class: 'panel', 'data-muc': MUC[tieuDe] || null },
     h('header', {}, h('h2', {}, tieuDe), moTa && h('p', {}, moTa)),
@@ -192,27 +193,6 @@ function veAgent(cd) {
 
 /* ---------------- sao lưu, chạy nền ---------------- */
 
-function veSaoLuu(sl) {
-  const dong = h('p', { class: 'muted' });
-  const hien = (s) => {
-    dong.textContent = s.cuoi
-      ? `Lần gần nhất: ${gioPhut(s.cuoi.luc, true)} — ${s.cuoi.file}`
-      : 'Chưa sao lưu lần nào.';
-  };
-  hien(sl);
-  const nut = h('button', { class: 'btn primary', type: 'button' }, 'Sao lưu ngay');
-  nut.addEventListener('click', async () => {
-    try {
-      const kq = await dangLam(nut, 'Đang sao lưu…', () => api.post('/sao-luu'));
-      hien(kq.trang_thai);
-      toast('Đã sao lưu');
-    } catch (e) { toast(e.message, true); }
-  });
-  return [dong, h('div', { class: 'nutbam' }, nut),
-    h('p', { class: 'hint' }, `Không có sao lưu tự động. Quá ${sl.sauNgay} ngày chưa sao lưu thì Tổng quan sẽ nhắc. `
-      + 'Bản sao nằm trong thư mục data\\sao-luu — thỉnh thoảng chép thư mục này ra USB hoặc Google Drive, phòng khi hỏng máy.')];
-}
-
 function veChayNen() {
   const o = h('input', { type: 'checkbox', role: 'switch', disabled: true });
   const nhan = h('label', { class: 'khancap xanh' }, o, h('span', {}, 'Tự chạy khi mở máy'));
@@ -308,8 +288,9 @@ function veBanHang(bh, dsNganHang = [], dsHang = []) {
     o('phi_ship', 'Phí ship đồng giá', 'VD: 30k. Để trống = chưa có; AI nói shop sẽ báo khi lên đơn.', { inputmode: 'decimal', tien: true }),
     o('mien_phi_tu', 'Miễn phí ship cho đơn từ', 'VD: 500k. Để trống = không miễn phí.', { inputmode: 'decimal', tien: true }),
     o('gio_giu', 'Giờ giữ hàng cho đơn chờ xác nhận', 'Khách đã bấm nút hoặc nhắn tin: giữ chừng này giờ. Quá giờ mà chưa xác nhận thì đơn tự hủy, hàng trả lại.', { inputmode: 'numeric' }),
+    o('phut_giu_trong_live', 'Trong lúc live, người chưa bấm: nhả sau … phút', 'Người chốt mà chưa bấm nút, chưa nhắn: giữ chừng này phút rồi nhả cho người chờ (10–720). Bấm hoặc nhắn thì giữ đủ giờ ở trên.', { inputmode: 'numeric' }),
     o('gio_giu_ngan', 'Giữ ngắn cho người chưa bấm: hết live + … giờ', 'Người chốt trên live mà chưa bấm nút, chưa nhắn: giữ tới hết live cộng chừng này giờ (1–24).', { inputmode: 'numeric' }),
-    o('phu_trach', 'Người phụ trách buổi live', 'Hiện trên nhãn "Trợ lý AI · Phụ trách: …" ở góc hình (luật AI). Để trống: "Trợ lý AI của <tên shop>".', { maxlength: 60 }),
+    o('phu_trach', 'Người phụ trách buổi live', 'Ghi kèm huy hiệu "AI" ở góc hình (luật AI): "Trợ lý AI · Phụ trách: …". Để trống: "Trợ lý AI của <tên shop>".', { maxlength: 60 }),
     ['xung_ho', h('select', {}, [['minh_ban', 'mình – bạn'], ['shop_chi', 'shop – chị'], ['em_anh_chi', 'em – anh/chị'], ['shop_ban', 'shop – bạn']]
       .map(([v, t]) => h('option', { value: v, selected: (bh.xung_ho || 'minh_ban') === v }, t)))],
     o('ten_chu_tk', 'Tên chủ tài khoản nhận tiền', 'Thẻ đơn và câu ghim ghi "Shop chỉ nhận tiền vào TK tên …" để khách không bị kẻ gian giả shop lừa.', { maxlength: 60 }),
@@ -485,15 +466,19 @@ async function veChungThat(khung) {
     !an.has('doi_ai_radio') && phan('Giọng riêng của Mai', 'Giọng do Google (Gemini 3.8 TTS) đọc, dùng cho tin nhắn thoại và miệng "Mai nói · giọng riêng" (sẽ làm ở các đợt sau). '
       + 'GPT Live 1 và Gemini Live chưa nhận giọng tự tạo nên vẫn dùng giọng ở phần trên.', veGiongMai()),
     !an.has('doi_ai_radio') && phan('Đội AI dẫn', 'Đội trợ lý AI nhiều giọng dẫn live như talk show (bản 2.9), hoặc kiểu đài phát thanh "Radio" của shop có bài hát và lời chúc. '
-      + 'Kiểu dẫn nằm trong kịch bản (Kịch bản → ✨ AI soạn cho Đội AI dẫn / ✨ AI soạn Radio). Chọn chế độ "Đội AI dẫn" ở Livestream hoặc Phòng diễn tập.', veDoiAi()),
+      + 'Kiểu dẫn nằm trong kịch bản (Kịch bản → ✨ Soạn kịch bản cùng Mai, chọn Đội AI dẫn hoặc Radio). Chọn chế độ "Đội AI dẫn" ở Livestream hoặc Phòng diễn tập.', veDoiAi()),
     phan('Trợ lý AI', 'Model cho các trợ lý AI. Đổi xong có tác dụng ở lần chạy kế tiếp, không cần khởi động lại. '
       + 'Skill, lời dặn vai trò, luật quyền, mức trần chi phí ở Cài đặt → Trợ lý AI.', ...veAgent(cd)),
     phan('Bình luận live', null, ...veAnBinhLuan(hookAn?.bat ?? true), ...veDoTre(cd.do_tre_phat)),
     phan('Phần mềm', null, ...vePhanMem(cd)),
-    phan('Sao lưu', null, ...veSaoLuu(cd.sao_luu)),
+    phan('Sao lưu', null, ...veSaoLuu()),
+    phan('Mã PIN', 'Khóa MOZA khi rời laptop — giữ kín thông tin khách.', ...vePin()),
     phan('Chạy nền 24/7', null, ...veChayNen()),
     phan('Facebook', 'Nối MOZA với Page bán hàng của shop (Page riêng, ứng dụng Meta riêng — không dùng lại mã của Page cũ). Mã chỉ lưu trong file .env trên máy này. Không bật "AI trả lời" của Meta trên Page này (sẽ trả lời chồng MOZA).', ...veFacebook(fb)),
     phan('OBS — lên sóng hai nguồn hình', 'Camera phòng live (điện thoại) + Màn hình sản phẩm do Mai điều khiển, OBS trên máy này ghép lại và phát lên Facebook. '
       + 'Chưa nối OBS thì chuyển cảnh chỉ mô phỏng — vẫn tập được trong Phòng diễn tập.', ...veObs()),
   ].filter(Boolean));
+  // #/cai-dat/sao-luu, #/cai-dat/ma-pin (từ Hôm nay): cuộn tới đúng khối.
+  const muc = duongCon('cai-dat')[0];
+  if (muc && muc !== 'tro-ly-ai') requestAnimationFrame(() => toiKhoi(muc));
 }

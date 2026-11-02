@@ -2,6 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
+<link rel="stylesheet" href="/font/phong.css"> <!-- phông trong máy (HT3), không cần mạng -->
 <title>Moza · Màn hình sản phẩm</title>
 <!--
   Màn hình sản phẩm (SPEC.md #90): OBS lấy trang này làm nguồn trình duyệt 1920×1080 — không cần camera quay màn hình.
@@ -13,12 +14,12 @@
   html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--nen); color: var(--chu);
     font-family: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif; }
   #khung { position: absolute; inset: 0; }
-  /* Nhãn AI (F-75, #103): góc trên phải, không che sản phẩm, không có nút tắt. */
-  #nhan-ai { position: absolute; top: 24px; right: 32px; z-index: 5; display: none; align-items: center; gap: 10px; background: rgba(20,14,12,.62);
-    color: #fff; font-size: 24px; font-weight: 600; padding: 8px 18px; border-radius: 999px; }
+  /* Nhãn AI (F-75, #103, #171): huy hiệu nhỏ góc trên phải, không che sản phẩm, không có nút tắt. */
+  #nhan-ai { position: absolute; top: 24px; right: 32px; z-index: 5; display: none; align-items: center; background: rgba(20,14,12,.62);
+    padding: 8px 12px; border-radius: 14px; }
   #nhan-ai.hien { display: flex; }
   .nhan-dung-thu { position: absolute; top: 24px; left: 32px; z-index: 4; background: rgba(160,40,30,.85); color: #fff; font-size: 22px; font-weight: 700; padding: 6px 14px; border-radius: 8px; }
-  #nhan-ai::before { content: 'AI'; background: #fff; color: #2b1d1a; font-size: 17px; font-weight: 900; border-radius: 6px; padding: 1px 6px; }
+  /* #171: chỉ huy hiệu "AI" (trang vẽ <b>AI</b>); câu "Trợ lý AI · Phụ trách…" ở aria-label. */
   .canh { position: absolute; inset: 0; opacity: 0; transition: opacity .45s ease; }
   .canh.hien { opacity: 1; }
   .hop { display: flex; height: 100%; padding: 64px 72px; gap: 56px; }
@@ -93,41 +94,151 @@
   .cho h1 { font-size: 120px; font-weight: 900; color: var(--nhan); }
   .cho p { font-size: 48px; color: var(--nhat); }
 
-  /* ---------- Khung dọc 9:16 (1080×1920) — live xem bằng điện thoại (8/10/2026) ----------
-     Xếp chồng theo chiều dọc: ảnh to ở trên, số + tên + giá + cách chốt ở dưới. */
+  /* mẫu Sắp bắt đầu / Cảm ơn cuối buổi (F-145; cảnh dùng ở HT2) */
+  .sap { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 60px 72px; gap: 28px; background: linear-gradient(160deg, #fff7f2, #ffe3d8); }
+  .sap h1 { font-size: 96px; font-weight: 900; color: var(--nhan); text-align: center; }
+  .sap .dem { font-size: 120px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--chu); line-height: 1; }
+  .sap .dem-chu { font-size: 40px; color: var(--nhat); font-weight: 700; }
+  .sap .ds { padding: 0; width: 100%; grid-template-columns: repeat(4, 1fr); gap: 20px; height: auto; }
+  .sap .ds .o img { height: 200px; }
+  .cam-on-buoi { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; padding: 60px 72px; text-align: center;
+    background: linear-gradient(160deg, #fff7f2, #ffe3d8); }
+  .cam-on-buoi h1 { font-size: 110px; font-weight: 900; color: var(--nhan); }
+  .cam-on-buoi .so-don { font-size: 60px; font-weight: 800; }
+  .cam-on-buoi .so-don b { color: var(--nhan); font-size: 96px; }
+  .cam-on-buoi ol { list-style: none; display: grid; gap: 14px; font-size: 44px; font-weight: 700; }
+  .cam-on-buoi ol li span { color: var(--nhan); font-weight: 900; margin-right: 14px; }
+  .cam-on-buoi .sau { font-size: 44px; color: var(--nhat); font-weight: 700; }
+  .cam-on-buoi .sau b { color: var(--chu); }
+
+  /* ---------- Khung dọc 9:16 (1080×1920) — vùng an toàn (F-145, docs/16 mục 4.2) ----------
+     Facebook trên điện thoại đè 0–200 (tên Page) và 1440–1920 (bình luận nổi). Nội dung trong y 200 → 1440; Thanh chữ phủ thẻ món,
+     phụ đề, người vừa chốt ở 960 → 1428 nên tên / giá / cách chốt KHÔNG vẽ lại ở đây (thẻ món Z4 lo) — phần này chỉ là hình. */
   html.doc, html.doc body { width: 1080px; height: 1920px; }
   body { position: relative; } /* khung bám theo trang 1080×1920 / 1920×1080, không theo cửa sổ trình duyệt */
-  html.doc .hop { flex-direction: column; padding: 120px 56px 80px; gap: 40px; }
-  html.doc .anh-lon { flex: 0 0 960px !important; width: 100%; }
-  html.doc .phai { flex: 1 1 auto !important; justify-content: flex-start; gap: 26px; }
-  html.doc .so { font-size: 52px; }
-  html.doc .ten { font-size: 68px; }
-  html.doc .gia b { font-size: 92px; }
-  html.doc .chot { font-size: 44px; }
-  html.doc .diem { font-size: 36px; }
-  html.doc .luoi-anh { flex: 0 0 980px !important; width: 100%; gap: 20px; }
-  html.doc .luoi-anh.khach-mac { display: grid; grid-template-columns: 1fr 1fr; }
-  html.doc table { font-size: 40px; }
+  html.doc body { background: #1b1412; }
+  html.doc .hop { position: absolute; left: 0; right: 0; top: 200px; height: 1240px; flex-direction: column; padding: 0; gap: 0; }
+  html.doc .anh-lon { flex: 1 1 auto !important; width: 100%; border-radius: 0; }
+  html.doc .phai { display: none; }
+  html.doc .m-bang_size .anh-lon, html.doc .m-chi_tiet .anh-lon { display: none; }
+  html.doc .m-bang_size .phai, html.doc .m-chi_tiet .phai { display: flex; justify-content: flex-start; padding: 90px 40px 0; gap: 22px; background: var(--nen); height: 100%; }
+  html.doc .m-bang_size .phai .chot { display: none; }
+  html.doc .tieu-de { font-size: 56px; }
+  html.doc .phu { font-size: 36px; }
+  html.doc .diem { font-size: 38px; }
+  html.doc table { font-size: 40px; border-spacing: 0 10px; }
+  html.doc td { padding: 16px 24px; }
   html.doc td:first-child { font-size: 46px; }
-  html.doc .phoi { flex-direction: column; gap: 24px; padding: 90px 56px 60px; }
-  html.doc .phoi .mon { width: 760px; }
-  html.doc .phoi .mon div { height: 640px; }
-  html.doc .cong { font-size: 96px; line-height: 1; }
-  html.doc .ds { grid-template-columns: repeat(3, 1fr); gap: 22px; padding: 170px 40px 60px; }
-  html.doc .ds .o img { height: 250px; }
-  html.doc .ds .o p { font-size: 28px; }
-  html.doc .ds .o .gia-o { font-size: 30px; }
-  html.doc .dau-ds { top: 70px; left: 40px; }
-  html.doc .thanh-duoi { flex-wrap: wrap; padding: 40px 48px 120px; gap: 20px; font-size: 46px; }
-  html.doc .thanh-duoi b { margin-left: 0; }
+  html.doc .luoi-anh { flex: 1 1 auto !important; width: 100%; gap: 8px; }
+  html.doc .luoi-anh div { border-radius: 0; }
+  html.doc .luoi-anh.khach-mac { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; }
+  html.doc .phoi { position: absolute; left: 0; right: 0; top: 200px; height: 760px; flex-direction: row; gap: 16px; padding: 90px 24px 24px; align-items: stretch; }
+  html.doc .phoi .mon { width: auto; flex: 1; }
+  html.doc .phoi .mon div { height: 520px; }
+  html.doc .phoi .mon p { font-size: 34px; }
+  html.doc .cong { font-size: 80px; align-self: center; }
+  html.doc .ds { position: absolute; left: 0; right: 0; top: 280px; grid-template-columns: repeat(4, 1fr); gap: 14px; padding: 0 24px; height: auto; }
+  html.doc .ds .o img { height: 140px; }
+  html.doc .ds .o p { font-size: 24px; padding: 8px 12px 2px; }
+  html.doc .ds .o .gia-o { font-size: 26px; padding: 0 12px 10px; }
+  html.doc .ds .o .nhan-so { font-size: 26px; padding: 2px 12px; top: 8px; left: 8px; }
+  html.doc .dau-ds { top: 210px; left: 24px; font-size: 48px; color: #fff; }
+  html.doc .toan { top: 0; }
+  html.doc #nhan-ai { top: 216px; right: 24px; }
+  html.doc .nhan-dung-thu { top: 290px; left: 24px; }
   html.doc .cho { padding: 0 60px; text-align: center; }
   html.doc .cho h1 { font-size: 104px; }
   html.doc .cho p { font-size: 44px; }
+  html.doc .sap, html.doc .cam-on-buoi { position: absolute; left: 0; right: 0; top: 200px; height: 1240px; padding: 40px 40px; gap: 22px; }
+  html.doc .sap h1 { font-size: 80px; }
+  html.doc .sap .ds { position: static; grid-template-columns: repeat(2, 1fr); padding: 0; }
+  html.doc .sap .ds .o img { height: 150px; }
+  html.doc .cam-on-buoi h1 { font-size: 92px; }
+
+  /* ---------- Bản gọn #171 (HT3, bản vẽ docs/thiet-ke-obs 03–07) ----------
+     Thanh chữ phủ: dải trạng thái y 208, thẻ món y 1228–1424, phụ đề ~1092 → ảnh / bảng / video nằm trong y 290 → ~1060.
+     Khung ảnh nhỏ Z3 ở cảnh Cả hai là trang riêng /khung-anh.html (không cắt trang này). */
+  html.doc body { background: #fff6f1; }
+  html.doc body::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 200px; background: #2b1d1a; }
+  html.doc #nhan-ai { top: 214px; right: 24px; height: 44px; padding: 0 10px; border-radius: 14px; background: rgba(22,15,13,.55); }
+  html.doc #nhan-ai::before { content: none; }
+  #nhan-ai b { background: #fff; color: #2b1d1a; border-radius: 6px; padding: 0 7px; font-size: 20px; font-weight: 900; line-height: 1.4; }
+  html.doc .m-gioi_thieu .hop { top: 290px; left: 40px; right: 40px; height: 700px; }
+  html.doc .m-gioi_thieu .anh-lon { border-radius: 30px; background: #ece6e2; box-shadow: 0 16px 50px rgba(43,29,26,.18); }
+  html.doc .m-gioi_thieu .anh-lon img { object-fit: contain; }
+  .the-mau { position: absolute; right: 24px; top: 24px; display: flex; flex-direction: column; gap: 16px; z-index: 2; }
+  .the-mau div { width: 150px; height: 150px; border-radius: 18px; overflow: hidden; border: 5px solid #fff; box-shadow: 0 6px 20px rgba(0,0,0,.2); position: relative; background: #ece6e2; }
+  .the-mau div.chon { border-color: var(--nhan); }
+  .the-mau img { width: 100%; height: 100%; object-fit: cover; }
+  .the-mau span { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(43,29,26,.8); color: #fff; font-size: 18px; font-weight: 800; text-align: center; padding: 3px; }
+  .diem-chip { position: absolute; left: 40px; right: 40px; top: 1010px; display: flex; gap: 12px; overflow: hidden; }
+  .diem-chip span { flex: none; background: #fff; border: 2px solid #f0d9d0; font-size: 28px; font-weight: 700; padding: 10px 20px; border-radius: 999px; white-space: nowrap; }
+  /* ảnh một màu: một ảnh phủ kín vùng nội dung */
+  html.doc .m-anh .luoi-anh div:not(:first-child) { display: none; }
+  /* bảng size kèm ảnh */
+  html.doc .m-bang_size .hop { top: 300px; left: 40px; right: 40px; height: auto; flex-direction: row; gap: 28px; }
+  html.doc .m-bang_size .anh-lon { display: block; flex: 0 0 330px !important; height: 470px; border-radius: 24px; background: #ece6e2; }
+  html.doc .m-bang_size .phai { flex: 1; padding: 0; gap: 0; background: none; height: auto; }
+  html.doc .m-bang_size .tieu-de { font-size: 50px; font-weight: 900; }
+  html.doc .m-bang_size .phu { font-size: 30px; font-weight: 700; margin: 8px 0 18px; }
+  html.doc .m-bang_size table { border-collapse: collapse; font-size: 34px; }
+  html.doc .m-bang_size th { font-size: 26px; padding: 10px 12px; }
+  html.doc .m-bang_size td { background: none; padding: 18px 12px; font-weight: 700; font-size: 34px; border-top: 2px solid #f0d9d0; border-radius: 0; }
+  html.doc .m-bang_size tr.hop-ban td { background: var(--nhan); color: #fff; transform: none; }
+  html.doc .m-bang_size tr.hop-ban td:first-child { border-radius: 14px 0 0 14px; }
+  html.doc .m-bang_size tr.hop-ban td:last-child { border-radius: 0 14px 14px 0; }
+  html.doc .m-bang_size tr.hop-ban td:last-child::after { content: none; }
+  /* video / trình chiếu: khung bo góc */
+  /* Video (bản vẽ 16–18, #171): TRÀN KÍN khung dọc — người xem điện thoại thấy trọn màn. Video dọc phủ kín (cover); video ngang
+     (trang tự biết qua videoWidth / videoHeight) là dải rộng hết khung y 590–1198, phía sau là chính video phóng to làm mờ thay viền đen.
+     Nhãn ở y 290, thanh tiến độ mảnh y 1206 (ngay trên thẻ món). */
+  html.doc .m-video .toan { inset: 0; background: #000; }
+  html.doc .m-video .toan video { object-fit: cover; }
+  html.doc .m-video .toan.ngang video.chinh { top: 590px; bottom: auto; height: 608px; object-position: 50% 30%; }
+  .toan video.mo { inset: -60px; width: calc(100% + 120px); height: calc(100% + 120px); object-fit: cover; filter: blur(40px) brightness(.7); }
+  html.doc .m-video .nhan-vd, html.doc .m-video .tieng { top: 290px; }
+  html.doc .m-video .tien-do { top: 1206px; bottom: auto; height: 8px; border-radius: 4px; }
+  html.doc .m-video .gio { display: none; }
+  html.doc .nhan-dung-thu { top: 350px; left: 24px; }
+  .nhan-vd, .tieng { position: absolute; top: 24px; z-index: 2; color: #fff; font-size: 28px; font-weight: 800; padding: 8px 18px; border-radius: 14px; }
+  .nhan-vd { left: 24px; background: rgba(22,15,13,.84); }
+  .tieng { right: 24px; background: var(--nhan); }
+  .tien-do { position: absolute; left: 24px; right: 24px; bottom: 24px; height: 12px; border-radius: 6px; background: rgba(255,255,255,.35); z-index: 2; }
+  .tien-do i { display: block; width: 0; height: 100%; background: #fff; border-radius: 6px; }
+  .gio { position: absolute; right: 24px; bottom: 48px; z-index: 2; color: #fff; font-size: 26px; font-weight: 700; text-shadow: 0 2px 8px #000; }
+  /* sắp bắt đầu / cảm ơn: nền nâu, chữ trắng */
+  .sbd { position: absolute; inset: 0; background: linear-gradient(170deg, #3a2420 0%, #2b1d1a 55%, #1a1110 100%); color: #fff; }
+  .sbd .shop { position: absolute; top: 300px; left: 0; right: 0; text-align: center; font-size: 40px; font-weight: 800; color: var(--nhan2); letter-spacing: 1px; text-transform: uppercase; }
+  .sbd .lon { position: absolute; top: 355px; left: 0; right: 0; text-align: center; font-size: 70px; font-weight: 900; }
+  .sbd .dong-ho { position: absolute; top: 445px; left: 0; right: 0; text-align: center; font-size: 170px; font-weight: 900; letter-spacing: 4px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .sbd .phu-sbd { position: absolute; top: 660px; left: 0; right: 0; text-align: center; font-size: 34px; font-weight: 700; color: rgba(255,255,255,.75); }
+  .sbd .luoi { position: absolute; top: 730px; left: 40px; right: 40px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .sbd .luoi .o { background: #fff; border-radius: 22px; overflow: hidden; color: var(--chu); position: relative; }
+  .sbd .luoi .o.het { opacity: .45; }
+  .sbd .luoi .o img { width: 100%; height: 180px; object-fit: cover; display: block; background: #ece6e2; }
+  .sbd .luoi .o .so-o { position: absolute; left: 10px; top: 10px; background: var(--nhan); color: #fff; font-size: 28px; font-weight: 900; padding: 2px 12px; border-radius: 10px; }
+  .sbd .luoi .o .t { padding: 10px 14px 4px; font-size: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sbd .luoi .o .g { padding: 0 14px 14px; font-size: 32px; font-weight: 900; color: #c93a45; white-space: nowrap; }
+  .sbd .luoi .o .g s { font-size: 22px; color: var(--nhat); font-weight: 600; margin-left: 8px; }
+  .sbd .cp { position: absolute; top: 1335px; left: 40px; right: 40px; text-align: center; background: var(--nhan); border-radius: 22px; padding: 22px; font-size: 36px; font-weight: 800; }
+  .sbd .cp b { background: #fff; color: #c93a45; padding: 2px 14px; border-radius: 10px; }
+  .sbd .so-don { position: absolute; top: 470px; left: 0; right: 0; text-align: center; }
+  .sbd .so-don b { display: block; font-size: 190px; font-weight: 900; color: var(--nhan2); line-height: 1; }
+  .sbd .so-don span { font-size: 40px; font-weight: 700; }
+  .sbd .top3 { position: absolute; top: 780px; left: 40px; right: 40px; }
+  .sbd .top3 h4 { font-size: 32px; color: var(--nhan2); font-weight: 800; margin-bottom: 18px; text-align: center; }
+  .sbd .top3 .d { display: flex; align-items: center; gap: 22px; background: rgba(255,255,255,.08); border-radius: 22px; padding: 14px; margin-bottom: 16px; }
+  .sbd .top3 .d img { width: 110px; height: 110px; border-radius: 16px; object-fit: cover; background: #ece6e2; flex: none; }
+  .sbd .top3 .d .t { flex: 1; min-width: 0; font-size: 32px; font-weight: 800; }
+  .sbd .top3 .d .t small { display: block; font-size: 26px; font-weight: 600; color: rgba(255,255,255,.7); }
+  .sbd .top3 .d .n { font-size: 40px; font-weight: 900; color: var(--nhan2); white-space: nowrap; }
+  .sbd .lich { position: absolute; top: 1290px; left: 40px; right: 40px; text-align: center; border: 3px dashed rgba(255,180,162,.6); border-radius: 22px; padding: 24px; font-size: 34px; font-weight: 700; }
+  .sbd .lich b { color: var(--nhan2); }
 </style>
 </head>
 <body>
 <div id="khung"></div>
-<div id="nhan-ai"></div>
+<div id="nhan-ai" role="img"></div>
 <script src="/js/man-hinh-san-pham.js"></script>
 </body>
 </html>

@@ -25,6 +25,8 @@ const { tuWebhook } = require('./su-kien');
 
 const TRUONG = ['messages', 'messaging_postbacks', 'messaging_referrals', 'message_echoes', 'feed', 'live_videos'];
 const QUYEN_CAN = ['pages_messaging', 'pages_read_engagement', 'pages_manage_engagement', 'pages_read_user_content', 'pages_manage_metadata', 'pages_show_list', 'page_utility_messaging'];
+// HT2 (Y5, #170): quyền TÙY CHỌN — thiếu không đỏ, chỉ báo "Lên sóng một nút cần quyền này" (MOZA tự tạo live, cách A).
+const QUYEN_TUY_CHON = ['pages_manage_posts'];
 const LUOI_MS = 60000;
 const CHONG_LAP_MS = 2 * 60 * 1000; // lưới an toàn đọc chồng 2 phút để không sót; trùng thì bỏ theo fb_id
 
@@ -59,6 +61,7 @@ class KetNoiFacebook extends EventEmitter {
     this.duongHam = null;
     this.hen = null;
     this.hetHan = new Set(); // Page có mã hết hạn
+    this.quyenLive = new Map(); // HT2: Page id → { co, luc } có quyền pages_manage_posts (từ lần kiểm gần nhất)
     this.tt = { webhook: 'tat', loi: null, dia_chi: null, dang_ky_luc: null, luoi: { lan_cuoi: null, loi: null, so_tin: 0 } };
     this.ganDay = [];
     this.maNguoiDungTam = null; // mã dài hạn khi người dùng quản lý nhiều Page, chờ chọn (5 phút)
@@ -93,6 +96,21 @@ class KetNoiFacebook extends EventEmitter {
   pagesDangChay() {
     if (!this.coUngDung()) return [];
     return this.pageCoMa().filter((id) => fbPage.dangBat(id) && !this.hetHan.has(id)).map((id) => this.pageObj(id));
+  }
+
+  /**
+   * HT2 F-155: Page này có quyền tạo live (pages_manage_posts) không — cách A. Hỏi debug_token, nhớ 10 phút; lỗi / chưa nối → false (lùi về cách B).
+   */
+  async coQuyenLive(pageId) {
+    if (!this.coUngDung() || !pageId || !khoa.layMaPage(pageId)) return false;
+    const nho = this.quyenLive.get(pageId);
+    if (nho && Date.now() - nho.luc < 10 * 60000) return nho.co;
+    try {
+      const d = await this.graph.goi('/debug_token', { ma: 'app', query: { input_token: khoa.layMaPage(pageId) } });
+      const co = d.data?.is_valid !== false && (d.data?.scopes || []).includes('pages_manage_posts');
+      this.quyenLive.set(pageId, { co, luc: Date.now() });
+      return co;
+    } catch { return false; }
   }
 
   coDuMa() {
@@ -274,14 +292,16 @@ class KetNoiFacebook extends EventEmitter {
         const co = new Set(d.data?.scopes || []);
         if (d.data?.is_valid === false) this.hetHan.add(id); else this.hetHan.delete(id);
         const quyen = QUYEN_CAN.map((q) => ({ quyen: q, co: co.has(q) }));
-        pages.push({ id, ten: j.name, bat: fbPage.dangBat(id), ok: d.data?.is_valid !== false && quyen.every((q) => q.co), quyen,
+        const tuyChon = QUYEN_TUY_CHON.map((q) => ({ quyen: q, co: co.has(q), tuy_chon: true }));
+        this.quyenLive.set(id, { co: co.has('pages_manage_posts'), luc: Date.now() });
+        pages.push({ id, ten: j.name, bat: fbPage.dangBat(id), ok: d.data?.is_valid !== false && quyen.every((q) => q.co), quyen, quyen_tuy_chon: tuyChon,
           het_han: !d.data?.expires_at ? 'Không hết hạn' : new Date(d.data.expires_at * 1000).toISOString() });
       } catch (e) {
         pages.push({ id, ten: p.ten || fbPage.lay(id)?.ten || id, bat: fbPage.dangBat(id), ok: false, loi: e.message, quyen: QUYEN_CAN.map((q) => ({ quyen: q, co: null })) });
       }
     }
     this.baoThayDoi();
-    return { ok: pages.every((p) => p.ok), pages, quyen_can: QUYEN_CAN };
+    return { ok: pages.every((p) => p.ok), pages, quyen_can: QUYEN_CAN, quyen_tuy_chon: QUYEN_TUY_CHON };
   }
 
   /**
@@ -368,4 +388,4 @@ class KetNoiFacebook extends EventEmitter {
   }
 }
 
-module.exports = { KetNoiFacebook, TRUONG, QUYEN_CAN };
+module.exports = { KetNoiFacebook, TRUONG, QUYEN_CAN, QUYEN_TUY_CHON };

@@ -173,8 +173,16 @@ async function khongPhaiCuaBan(gui) {
 dangKy('GIU_LEN_DON', async ({ h, nut, ht, gui }) => {
   const d0 = donCuaNguoi(nut.don, h);
   if (!d0) return khongPhaiCuaBan(gui);
-  if (d0.trang_thai !== 'cho_xac_nhan') { await gui(cauMau.cau('nut_khong_con_don')); return; }
-  const d = don.batDauGiuDai(d0.id);
+  let d;
+  if (d0.trang_thai === 'da_huy' && d0.nguon === 'binh_luan_live' && d0.ly_do_huy === 'quá giờ giữ hàng' && !d0.gop_vao) {
+    // F-143 (#157): nhả sau 30 phút trong lúc live — khách bấm sau đó vẫn đặt lại được nếu còn hàng.
+    try { d = don.datLai(d0.id, { hoiThoaiId: h.id }); } catch (e) {
+      if (!(e instanceof LoiNghiepVu)) throw e;
+      const x = d0.dong[0];
+      await gui(cauMau.cau(e.ma === 'QUA_HAN' ? 'dat_lai_qua_han' : 'dat_lai_het', { mon: x ? x.ten_chup.replace(/^Số \d+ · /, '') : 'món này' }));
+      return;
+    }
+  } else if (d0.trang_thai !== 'cho_xac_nhan') { await gui(cauMau.cau('nut_khong_con_don')); return; } else d = don.batDauGiuDai(d0.id);
   require('./nghiep-vu/cho-hang').daNhan(d.id); // F-92: bấm Giữ trên thẻ mời của danh sách chờ
   const { s, pl, x } = monCua(d);
   await xinThongTinHoacThe({ h, d, gui, ht, monChu: d.dong.length > 1 ? `${d.dong.length} món` : `${theGiu.tenMonNgan(s, pl)}${x.so_luong > 1 ? ` x${x.so_luong}` : ''}` });

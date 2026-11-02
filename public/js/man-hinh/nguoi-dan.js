@@ -14,7 +14,7 @@ import { gui, dangMo } from '../ws.js';
 import { tien } from '../dinh-dang.js';
 import { Micro } from '../micro.js';
 import { Loa } from '../loa.js';
-import { taoLenSong } from './len-song.js';
+import { taoLenSong, taoNutSong } from './len-song.js';
 import { taoThanh } from './nd-thanh.js';
 import { taoMon, chuDoc } from './nd-mon.js';
 import { taoGoiY } from './nd-goi-y.js';
@@ -67,16 +67,33 @@ export async function ve(khung) {
   if (/[?&]thu-co-chu/.test(location.hash)) { st = { phim: () => {}, nghe: () => {} }; await veThuCoChu(khung); return; }
   const r = await api.get('/live/phien/hien-tai');
   st = { phien: r.phien, binhLuan: r.binh_luan || [], dem: r.dem || {}, ai: r.ai || {}, cachDoc: r.cach_doc, choTv: [], dangDoi: false,
-    mieng: r.mieng || { trang_thai: 'tat' }, luaChonMieng: r.lua_chon_mieng || [], doi: r.doi_ai || { trang_thai: 'tat' }, nguyCap: new Map(), canh: null };
+    mieng: r.mieng || { trang_thai: 'tat' }, luaChonMieng: r.lua_chon_mieng || [], doi: r.doi_ai || { trang_thai: 'tat' }, nguyCap: new Map(), vang: new Map(), canh: null };
   document.body.classList.toggle('nd-san-khau', st.phien?.trang_thai === 'dang_live');
 
   if (!st.phien || st.phien.trang_thai !== 'dang_live') {
-    khung.replaceChildren(h('div', { class: 'nd-trong' },
+    // F-130: buổi vừa tự kết thúc (mất tín hiệu) mà Page phát live mới → một chạm nối vào buổi đang dở.
+    const hoi = r.hoi_noi_lai;
+    const eNoiLai = hoi?.live && h('div', { class: 'nd-noi-lai' },
+      h('p', { class: 'nd-lon' }, 'Nối vào buổi đang dở?'),
+      h('p', {}, `Page vừa phát live mới${hoi.live.tieu_de ? ` "${hoi.live.tieu_de}"` : ''}. Nối vào thì đơn, bình luận, đoạn kịch bản của buổi trước giữ nguyên.`),
+      h('div', { class: 'nutbam' },
+        h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try { await api.post(`/live/phien/${hoi.phien_id}/noi-lai`, { fb_live_video_id: hoi.live.id }); ve(khung); } catch (x) { toast(x.message, true); ve(khung); }
+        } }, 'Nối vào buổi đang dở'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { await api.post(`/live/phien/${hoi.phien_id}/bo-noi-lai`); } catch { /* bỏ qua */ }
+          ve(khung);
+        } }, 'Không, đây là buổi mới')));
+    // HT2 F-155: phiên đang chờ live → nút "Lên sóng" ngay đây (kiểm → bấm lần nữa xác nhận → OBS phát cảnh Sắp bắt đầu → đếm ngược → vào buổi).
+    const song = st.phien ? taoNutSong() : null;
+    khung.replaceChildren(h('div', { class: 'nd-trong' }, eNoiLai || null,
       h('p', { class: 'nd-lon' }, st.phien ? 'Đang chờ live bắt đầu trên Page…' : 'Chưa có buổi live nào đang phát'),
-      h('p', {}, st.phien ? 'Live bắt đầu là màn hình này tự hiện nội dung.' : 'Tạo phiên ở màn hình Livestream trước. Muốn tập với Mai: vào Phòng diễn tập, bấm "Bắt đầu tập".'),
+      song ? h('div', { class: 'ls nd-song-cho' }, h('span', { class: 'nd-nhan' }, 'Lên sóng'), song.el) : null,
+      h('p', {}, st.phien ? 'Bấm "Lên sóng" (hoặc tự bắt đầu phát trong OBS / Live Producer) — live bắt đầu là màn hình này tự hiện nội dung.' : 'Tạo phiên ở màn hình Livestream trước. Muốn tập với Mai: vào Phòng diễn tập, bấm "Bắt đầu tập".'),
       h('div', { class: 'nutbam' }, h('a', { class: 'btn primary', href: '#/live/dien-tap' }, 'Vào Phòng diễn tập'), h('a', { class: 'btn', href: '#/live' }, 'Về Livestream'),
         h('a', { class: 'btn', href: '#/nguoi-dan?thu-co-chu' }, 'Thử cỡ chữ'))));
-    st.nghe = (e) => { if (e.detail.type === 'live.bat_dau') ve(khung); };
+    st.nghe = (e) => { song?.nghe(e.detail); if (e.detail.type === 'live.bat_dau' || e.detail.type === 'live.hoi_noi_lai') ve(khung); };
     window.addEventListener('moza:ws', st.nghe);
     st.phim = () => {};
     return;
@@ -100,13 +117,34 @@ export async function ve(khung) {
       setTimeout(() => ac.close().catch(() => {}), 800);
     } catch { /* trình duyệt chặn tiếng: vẫn có dải đỏ */ }
   };
+  // VH1: cùng một dải — đỏ khi có lý do nguy cấp, vàng khi chỉ có cảnh báo (mất tín hiệu live, luồng bình luận im, 80% trần).
+  const veNguy = () => {
+    eNguy.hidden = !st.nguyCap.size && !st.vang.size;
+    eNguy.classList.toggle('vang', !st.nguyCap.size);
+    eNguy.textContent = [...st.nguyCap.values(), ...st.vang.values()].join(' · ');
+  };
   const datNguy = (khoa, chu) => {
     const co = st.nguyCap.has(khoa);
     if (chu) st.nguyCap.set(khoa, chu); else st.nguyCap.delete(khoa);
-    eNguy.hidden = !st.nguyCap.size;
-    eNguy.textContent = [...st.nguyCap.values()].join(' · ');
+    veNguy();
     if (chu && !co) tiengBao();
   };
+  const datVang = (khoa, chu) => {
+    if (chu) st.vang.set(khoa, chu); else st.vang.delete(khoa);
+    veNguy();
+  };
+  // F-133: "Dừng AI" (chạm trần) / "Dừng mọi thứ" đọc từ công tắc và dải đỏ của app.js — ở chế độ sân khấu dải đó bị ẩn.
+  const veDungAi = () => {
+    const khan = !!document.getElementById('khanCap')?.checked;
+    const dung = document.getElementById('bangDungAi')?.hidden === false;
+    datNguy('dung_ai', khan ? 'ĐANG "DỪNG MỌI THỨ" — Mai im, MOZA không gửi gì ra Facebook'
+      : dung ? 'AI TẠM DỪNG (chạm trần chi phí hoặc có người bấm "Dừng AI") — Mai im, chốt đơn vẫn chạy. Bấm "Chạy AI tiếp" ở dải đỏ trên cùng' : null);
+  };
+  const veMucChiPhi = (m) => datVang('chi_phi', m?.muc === 'vang'
+    ? `Chi phí AI đã ${Math.round((m.ty_le || 0.8) * 100)}% mức trần — chạm trần thì Mai im` : null);
+  const veMatTinHieu = (m) => datVang('live', m ? `Mất tín hiệu live — đang chờ Facebook (tới ${m.cho_giay || 90} giây mới kết thúc buổi)` : null);
+  const veLuongIm = (cachDoc, lyDo) => datVang('luong', cachDoc === 'hoi_dinh_ky'
+    ? `${lyDo === 'im_lang' ? 'Luồng bình luận im lặng' : 'Luồng bình luận ngắt'} — MOZA hỏi Facebook 3 giây một lần` : null);
 
   // ---- Mai nói (F-22): chế độ, trạng thái miệng, loa, chữ Mai đang nói ----
   const oCheDo = h('select', { class: 'nd-che-do', title: 'Đổi chế độ AI giữa buổi live' },
@@ -247,14 +285,23 @@ export async function ve(khung) {
     nutMic.textContent = '🎙 Tắt micro';
     nutMic.classList.add('dang-bat');
     eVach.hidden = false;
+    nutBatLaiMic.hidden = true;
+    nhoMic(true);
     veMic('dang_mo');
     gui({ type: 'mic.bat', phien_id: p.id });
   }
+  // F-133: nhớ "micro đang bật" của buổi — lỡ F5 / đóng tab thì mở lại hiện nút to "Bật lại micro" (trình duyệt bắt người bấm).
+  const KHOA_MIC = `moza_mic_${p.id}`;
+  function nhoMic(bat) { try { if (bat) localStorage.setItem(KHOA_MIC, '1'); else localStorage.removeItem(KHOA_MIC); } catch { /* trình duyệt chặn lưu */ } }
+  const micDaBat = () => { try { return localStorage.getItem(KHOA_MIC) === '1'; } catch { return false; } };
+  const nutBatLaiMic = h('button', { class: 'btn primary nd-bat-lai-mic', type: 'button', hidden: aiTat || !micDaBat(),
+    title: 'Trang vừa tải lại nên micro tắt — "Mai ơi" chưa nghe được' }, '🎙 Bật lại micro');
+  nutBatLaiMic.addEventListener('click', () => { if (!micro) batMicro(); });
   function tatMicro(baoMayChu = true) {
     if (!micro) return;
     micro.tat();
     micro = null;
-    if (baoMayChu) gui({ type: 'mic.tat' });
+    if (baoMayChu) { gui({ type: 'mic.tat' }); nhoMic(false); }
     nutMic.textContent = '🎙 Bật micro';
     nutMic.classList.remove('dang-bat');
     eVach.hidden = true;
@@ -395,7 +442,11 @@ export async function ve(khung) {
     thanh.veDen({
       fb: st.cachDoc === 'truc_tiep' ? ['ok', p.dien_tap ? 'Facebook giả · bình luận trực tiếp' : 'bình luận trực tiếp']
         : st.cachDoc === 'hoi_dinh_ky' ? ['warn', 'luồng bình luận ngắt — MOZA hỏi Facebook 3 giây một lần'] : ['mute', 'chưa đọc bình luận'],
-      obs: st.canh?.obs?.ket_noi ? ['ok', 'đã nối OBS'] : ['mute', 'chưa nối OBS (Cài đặt → OBS)'],
+      // F-153: đèn OBS 3 màu theo sức khỏe luồng (xanh / vàng / đỏ); chưa nối → xám.
+      obs: !st.canh?.obs?.ket_noi ? ['mute', 'chưa nối OBS (Cài đặt → OBS)']
+        : st.sucKhoe?.muc === 'do' ? ['bad', st.sucKhoe.ly_do.join(' · ')]
+          : st.sucKhoe?.muc === 'vang' ? ['warn', st.sucKhoe.ly_do.join(' · ')]
+            : ['ok', st.canh.obs.dang_phat ? 'OBS đang phát, luồng tốt' : 'đã nối OBS'],
       ai: aiTat ? ['mute', 'phiên này tắt AI'] : st.mieng.trang_thai === 'loi' ? ['bad', 'Mai lỗi'] : dangDung ? ['warn', '"Dừng mọi thứ" hoặc "Dừng AI" đang bật'] : ['ok', 'AI chạy'],
       mang: dangMo() ? ['ok', 'nối máy chủ'] : ['bad', 'mất kết nối máy chủ'],
     });
@@ -478,7 +529,10 @@ export async function ve(khung) {
   st.nghe = (e) => {
     const m = e.detail;
     if (m.type === 'live.so_lieu' && (!m.phien_id || m.phien_id === p.id)) thanh.veSoLieu(m);
-    if (m.type === 'khan_cap' || m.type === 'dung_ai') setTimeout(() => { veDen(); benPhai.veBl(); }, 300);
+    if (m.type === 'khan_cap' || m.type === 'dung_ai') setTimeout(() => { veDen(); benPhai.veBl(); veDungAi(); }, 300);
+    if (m.type === 'chi_phi.muc') veMucChiPhi(m);
+    if (m.type === 'live.mat_tin_hieu' && m.phien_id === p.id) veMatTinHieu(m.mat ? m : null);
+    if (m.type === 'live.hoi_noi_lai' && m.live && st.phien.trang_thai !== 'dang_live') ve(khung);
     if (m.phien_id && m.phien_id !== p.id) return;
     lenSong.nghe(m);
     benPhai.nghe(m);
@@ -506,7 +560,13 @@ export async function ve(khung) {
     if (m.type === 'live.goi_y') { st.ai.goi_y = m.goi_y; goiY.ve(); }
     if (m.type === 'live.goi_y_chua_chac') goiY.baoChuaChac(m);
     if (m.type === 'live.bao') { st.ai.bao = m.bao; benPhai.veBao(); }
-    if (m.type === 'live.luong_binh_luan') { st.cachDoc = m.cach_doc; veDen(); }
+    if (m.type === 'obs.suc_khoe') {
+      st.sucKhoe = m;
+      datNguy('obs_phat', m.muc === 'do' ? m.ly_do.join(' · ') : null);
+      datVang('obs_phat', m.muc === 'vang' ? m.ly_do.join(' · ') : null);
+      veDen();
+    }
+    if (m.type === 'live.luong_binh_luan') { st.cachDoc = m.cach_doc; veDen(); veLuongIm(m.cach_doc, m.ly_do); }
     if (m.type === 'live.ai_dang') { st.ai.dang = m.dang; goiY.ve(); }
     if (m.type === 'live.doan' && m.doan !== st.phien.doan_hien_tai) {
       api.get('/live/phien/hien-tai').then((x) => { if (x.phien) { st.phien = x.phien; mon.veDoan(); } });
@@ -553,6 +613,8 @@ export async function ve(khung) {
       eHetLive.replaceChildren(h('p', { class: 'nd-lon' }, 'Live đã kết thúc'), h('p', {}, m.tom_tat || ''),
         h('a', { class: 'btn', href: '#/live' }, 'Về Livestream'));
       eHetLive.hidden = false;
+      st.phien = { ...st.phien, trang_thai: 'xong' };
+      veMatTinHieu(null);
       document.body.classList.remove('nd-san-khau');
       clearInterval(st.dongHo);
       tatMicro(false);
@@ -580,6 +642,10 @@ export async function ve(khung) {
   taiChoHang();
   veCheDo();
   veMieng();
+  veMatTinHieu(r.mat_tin_hieu);
+  veLuongIm(st.cachDoc, r.ly_do_hoi_dinh_ky);
+  setTimeout(veDungAi, 300); // app.js đã đọc trạng thái công tắc
+  api.get('/agent').then((x) => veMucChiPhi(x.muc_chi_phi)).catch(() => {});
   api.get(`/nhin/${p.id}`).then(veNhin).catch(() => {});
   api.get('/live/the-nhac').then(benPhai.veTheNhac).catch(() => {});
   api.get(`/live/phien/${p.id}/so-lieu`).then(thanh.veSoLieu).catch(() => {});
@@ -594,5 +660,5 @@ export async function ve(khung) {
     h('div', { class: 'nd-sk-trai' }, mon.eMon, goiY.el, mon.eKe),
     benPhai.el,
     h('footer', { class: 'nd-sk-duoi' }, eMaiNoi, eLoiDan, eHuongDan),
-    eNgan, eDungAi, eHetLive));
+    eNgan, eDungAi, nutBatLaiMic, eHetLive));
 }

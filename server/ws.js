@@ -19,6 +19,12 @@ bus.setMaxListeners(50);
 let wss = null;
 // Nơi xử lý tin trình duyệt gửi lên (tiếng micro của Màn hình người dẫn — F-21). Chưa đặt thì bỏ qua.
 let xuLy = null;
+// F-136: kiểm mã PIN khi nối — trả 'day_du' | 'obs' | false. Chưa đặt thì luôn đầy đủ.
+let kiemKetNoi = () => 'day_du';
+
+function datKiemKetNoi(fn) {
+  kiemKetNoi = fn || (() => 'day_du');
+}
 
 /** @param {{ nhan(ws, duLieu, laNhiPhan): void, dong(ws): void }} x */
 function datXuLy(x) {
@@ -30,11 +36,15 @@ function moWs(server, nguonHopLe) {
     server,
     path: '/ws',
     maxPayload: 1024 * 1024,
-    verifyClient: ({ origin }) => nguonHopLe().includes(origin),
+    verifyClient: ({ origin, req }) => nguonHopLe().includes(origin) && !!kiemKetNoi(req),
   });
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    // Đang khóa PIN: chỉ trang OBS (?kenh=obs) được nối, và chỉ nghe sự kiện màn hình sản phẩm (mhsp.*), không gửi lên.
+    ws.chiObs = kiemKetNoi(req) === 'obs';
+    ws.maPhien = require('./khoa-mo').layMa(req);
     ws.send(JSON.stringify({ type: 'xin_chao' }));
     ws.on('message', (duLieu, laNhiPhan) => {
+      if (ws.chiObs) return;
       try {
         xuLy?.nhan(ws, duLieu, laNhiPhan);
       } catch (e) {
@@ -50,7 +60,12 @@ function phat(type, duLieu = {}) {
   try { bus.emit('su_kien', type, duLieu); } catch (e) { console.error(`  [ws] nghe nội bộ lỗi: ${e.message}`); }
   if (!wss) return;
   const tin = JSON.stringify({ type, ...duLieu });
-  for (const c of wss.clients) if (c.readyState === 1) c.send(tin);
+  const obs = type.startsWith('mhsp.');
+  for (const c of wss.clients) if (c.readyState === 1 && (obs || !c.chiObs)) c.send(tin);
+}
+
+function cacKetNoi() {
+  return wss ? [...wss.clients] : [];
 }
 
 function dongWs() {
@@ -60,4 +75,4 @@ function dongWs() {
   wss = null;
 }
 
-module.exports = { moWs, phat, dongWs, datXuLy, bus };
+module.exports = { moWs, phat, dongWs, datXuLy, bus, datKiemKetNoi, cacKetNoi };

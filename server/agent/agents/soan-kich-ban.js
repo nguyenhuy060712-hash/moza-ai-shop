@@ -32,6 +32,13 @@ const PHAN = {
   cach_noi: { type: 'string', description: 'Gợi ý cách Mai nói ở đoạn này, 2–6 chữ, ví dụ "hào hứng, nhanh", "chậm lại, rõ ràng", "vui, gần gũi"' },
 };
 const SO = { type: 'integer', description: 'Số sản phẩm của đoạn; 0 cho đoạn giao lưu' };
+/**
+ * F-152 (R2): hình trên sóng của đoạn — in ra thành dòng "Hình: …" trong lời nhắc (kịch bản lưu vẫn chỉ {san_pham_id, loi_nhac}).
+ * Câu sau "Hình:" đọc bằng docLenh của Màn hình sản phẩm (cùng ngữ pháp người dẫn nói) — danh sách dưới là những câu hiểu được.
+ */
+const HINH_CHON = ['giới thiệu', 'bảng size', 'ảnh màu <tên màu>', 'chi tiết', 'trình chiếu', 'cận cảnh', 'camera', 'cả hai', 'video mặc thử', 'video cận chất liệu', 'video xoay 360', 'video so màu'];
+const HINH = { type: 'array', items: { type: 'string' },
+  description: `0–4 hình cho màn hình lúc nói đoạn này, chọn trong: ${HINH_CHON.map((x) => `"${x}"`).join(', ')}; muốn đổi giữa đoạn thì thêm mốc ở đầu, ví dụ "(sau 30 giây) video mặc thử". Chỉ ghi video có trong dòng "video:" của thẻ món; không cần đổi hình thì [].` };
 const DOAN_CHUNG = { type: 'object', properties: PHAN, required: ['nguoi_dan', 'mai', 'cach_noi'], additionalProperties: false };
 const LUOC_DO = {
   type: 'object',
@@ -40,13 +47,45 @@ const LUOC_DO = {
     mo_dau: DOAN_CHUNG,
     doan: {
       type: 'array',
-      items: { type: 'object', properties: { so: SO, ...PHAN }, required: ['so', 'nguoi_dan', 'mai', 'cach_noi'], additionalProperties: false },
+      items: { type: 'object', properties: { so: SO, ...PHAN, hinh: HINH }, required: ['so', 'nguoi_dan', 'mai', 'cach_noi', 'hinh'], additionalProperties: false },
     },
     ket_thuc: DOAN_CHUNG,
   },
   required: ['ten', 'mo_dau', 'doan', 'ket_thuc'],
   additionalProperties: false,
 };
+
+/**
+ * TV1 (docs/18 R3): khi nháp theo mẫu, mỗi đoạn có ô `nhip` — mã in dòng "Nhịp: <loại>" (không đọc lên) ngay trước câu / lượt mở nhịp.
+ * Dùng `tu_cau` (thứ tự câu người dẫn hoặc lượt thoại, từ 1) thay vì nhóm lời theo nhịp: giữ nguyên các ô đang có của ba kiểu dẫn.
+ */
+const LOAI_NHIP = Object.keys(require('../../nghiep-vu/mau-kich-ban').LOAI_NHIP);
+const NHIP = { type: 'array', description: 'Các nhịp của mẫu nằm trong đoạn này, theo thứ tự: loai = mã nhịp, tu_cau = thứ tự (từ 1) của câu người dẫn / lượt thoại mở nhịp đó',
+  items: { type: 'object', properties: { loai: { type: 'string', enum: LOAI_NHIP }, tu_cau: { type: 'integer' } }, required: ['loai', 'tu_cau'], additionalProperties: false } };
+
+/** Lược đồ viết (Mai / Đội / Radio) thêm ô `nhip` cho mở đầu, từng đoạn, kết — chỉ khi nháp có mẫu. */
+function themNhipLuocDo(luocDo) {
+  const x = structuredClone(luocDo);
+  for (const o of [x.properties.mo_dau, x.properties.doan.items, x.properties.ket_thuc]) {
+    o.properties.nhip = NHIP;
+    if (!o.required.includes('nhip')) o.required = [...o.required, 'nhip']; // mở đầu và kết dùng chung một khuôn (structuredClone giữ chung)
+  }
+  return x;
+}
+
+/** Ô `nhip` → {chỉ số câu (từ 0): ["Nhịp: …"]}; tu_cau lệch ra ngoài thì kẹp về câu đầu / cuối. */
+function viTriNhip(nhip, soCau) {
+  const kq = new Map();
+  for (const n of Array.isArray(nhip) ? nhip : []) {
+    if (!LOAI_NHIP.includes(n?.loai)) continue;
+    const i = Math.max(0, Math.min(Math.max(0, soCau - 1), (Number(n.tu_cau) || 1) - 1));
+    kq.set(i, [...(kq.get(i) || []), `Nhịp: ${n.loai}`]);
+  }
+  return kq;
+}
+
+/** F-152: lời dặn ô hinh (chung ba kiểu). */
+const LUAT_HINH = '- hinh (đoạn có món): 0–4 hình MOZA chiếu lên sóng khi tới đoạn, chọn trong danh sách của ô hinh — ví dụ ["bảng size"], ["ảnh màu be", "(sau 30 giây) video mặc thử"]; chỉ dùng video món thật có (dòng "video:" của thẻ); không cần thì []. Đoạn giao lưu (so = 0): [] hoặc ["camera"]. Không viết chữ "Hình" vào lời nói.';
 
 // "Ít nhé thôi" (chủ dự án, 24/9/2026): cả kịch bản tối đa chừng này chữ "nhé".
 const NHE_TOI_DA = 3;
@@ -140,13 +179,15 @@ function loiNhac(d, canhBao = []) {
   // AI lỡ viết gợi ý vào đầu câu nói thì gộp với ô cach_noi, không để Mai đọc thành lời.
   const { cachNoi: trongCau, loi } = kichBan.tachCachNoi(String(d.mai || '').trim());
   const cach = [...new Set([gonCachNoi(d.cach_noi), gonCachNoi(trongCau)].join(',').split(',').map((x) => x.trim()).filter(Boolean))].join(', ');
+  const cau = (d.nguoi_dan || []).map((y) => String(y).trim()).filter(Boolean);
+  const nhip = viTriNhip(d.nhip, cau.length);
   const dong = [
     'Người dẫn:',
-    ...(d.nguoi_dan || []).map((y) => String(y).trim()).filter(Boolean).map((y) => `- ${y.replace(/^[-•·]\s*/, '')}`),
+    ...cau.flatMap((y, i) => [...(nhip.get(i) || []), `- ${y.replace(/^[-•·]\s*/, '')}`]),
     ...(canhBao.length ? [`- Kiểm lại trước khi nói: số ${canhBao.join(', ')} không thấy trong thẻ sản phẩm.`] : []),
     `Mai: ${cach ? `(${cach}) ` : ''}${loi}`.trimEnd(),
   ];
-  return dong.join('\n').slice(0, 2000);
+  return dong.join('\n').slice(0, 4000); // TV1 Y3: đoạn nhiều nhịp — bằng giới hạn 4000 ký tự của đoạn nháp
 }
 
 /** Sản phẩm Đang bán kèm thẻ (không số còn) cho AI soạn. */
@@ -155,6 +196,92 @@ function dsSanPham() {
 }
 
 const KHONG_CO_SP = { ok: false, loi: { ma: 'SP_KHONG_BAN_DUOC', thong_diep: 'Chưa có sản phẩm nào Đang bán. Chuyển ít nhất một sản phẩm sang Đang bán trước.' } };
+
+/**
+ * Lời việc của kiểu Mai cùng dẫn. `theoDanY` (KB1): viết theo dàn ý đã chốt — đúng các món, đúng thứ tự dàn ý (mã tự xếp lại
+ * sau khi AI trả, R11), không tự "xếp món hấp dẫn trước".
+ */
+function viecMai(soSp, shop, ai, { theoDanY = false } = {}) {
+  return [
+    `Soạn kịch bản cho một buổi livestream bán quần áo khoảng 30–45 phút của ${shop}. Người dẫn cầm điện thoại live, giới thiệu hàng; ${ai} là trợ lý AI cùng dẫn, nói ra loa. Hai người như một cặp MC bán hàng ăn ý: nói qua lại, nối tiếp nhau, không ai đọc danh sách.`,
+    'Gọi sản phẩm bằng số kèm tên, ví dụ "áo số 12, sơ mi linen" — khách chốt bằng số. Cách chốt: bình luận "chốt" + số + màu + size (ví dụ "chốt 12 đen M").',
+    'Làm cho buổi live cuốn hút và liền mạch:',
+    '- Mở đầu có "móc câu": món hot nhất hôm nay (điểm hút nhất theo thẻ) để người xem ở lại; nhắc cách chốt.',
+    '- Mỗi đoạn một món: câu đầu nối từ đoạn trước, rồi điểm hút (chất liệu, form, dịp mặc — lấy từ Điểm nổi bật, Thông số), rồi giá, màu, size; cuối đoạn **luôn có lời mời chốt đúng số**, ví dụ "ưng thì chốt 12 kèm màu, size nha".',
+    '- Có thể gợi ý phối với món trong mục "Phối cùng" của thẻ.',
+    '- Lời người dẫn là câu nói tự nhiên có từ nối (mà, thêm nữa, đặc biệt, còn nếu…), không phải gạch đầu dòng khô.',
+    `- Câu của ${ai} nói ĐẦU đoạn, ngay khi người dẫn chuyển sang: dẫn vào món của chính đoạn đó — một điểm hút nhất, có khi hỏi người dẫn một câu; không nói về món kế tiếp; không lặp y lời người dẫn.`,
+    theoDanY
+      ? `- Nghỉ ngắn: chèn đoạn giao lưu rất ngắn (so = 0, 2–3 câu) đúng chỗ dàn ý ghi: chào người mới, nhắc cách chốt, trả lời câu hay hỏi về size, ship (chỉ theo Sổ tay, Bán hàng); ${ai} tóm nhanh các món vừa nói.`
+      : `- Nghỉ ngắn: sau mỗi 3–4 món chèn một đoạn giao lưu rất ngắn (so = 0, 2–3 câu): chào người mới, nhắc cách chốt, trả lời câu hay hỏi về size, ship (chỉ theo Sổ tay, Bán hàng); ${ai} tóm nhanh các món vừa nói.`,
+    `- Câu ngắn xen câu dài, có cảm xúc — câu cảm thán, câu hỏi gợi mở. Cả kịch bản dùng chữ "nhé" tối đa ${NHE_TOI_DA} lần; không câu nào cũng "ạ" hay "nha".`,
+    `- mo_dau: móc câu, chào, giới thiệu ${shop}, hôm nay có ${soSp ?? 'bao nhiêu'} mẫu${soSp == null ? ' (đếm món trong dàn ý)' : ''}, cách chốt; ${ai} tự giới thiệu là trợ lý AI của shop.`,
+    theoDanY
+      ? '- doan: mỗi món trong dàn ý đúng một đoạn, đủ các món, đúng thứ tự dàn ý; ô so ghi đúng số sản phẩm. Chèn đoạn giao lưu (so = 0) như trên.'
+      : `- doan: mỗi sản phẩm đúng một đoạn, đủ ${soSp} món; ô so ghi đúng số sản phẩm. Xếp món hấp dẫn trước; chèn đoạn giao lưu (so = 0) như trên.`,
+    '  nguoi_dan: 3–5 câu: điểm hút, chất liệu, form, dịp mặc, giá, màu, size, lời mời chốt.',
+    `  mai: 1–2 câu ${ai} nói khi vào đoạn.`,
+    LUAT_HINH,
+    `- ket_thuc: tóm vài món nổi bật, nhắc ai đã chốt mở tin nhắn của shop để xác nhận đơn, cảm ơn; ${ai} chào tạm biệt.`,
+    `- cach_noi (mọi đoạn): gợi ý ngắn cách ${ai} nói ở đoạn đó, 2–6 chữ, đổi theo nội dung (hào hứng ở điểm hút, chậm lại rõ ràng ở giá, vui ở giao lưu, ấm ở kết). Hai đoạn liền nhau không dùng cùng một cách nói.`,
+    'Luật (quảng cáo, Luật Trí tuệ nhân tạo): giá chép đúng thẻ (giá riêng từng màu × cỡ nếu có); chỉ nói "giảm từ …" khi thẻ có Giá gốc; **không ghi số lượng còn** (số còn đổi liên tục — chỉ nói trên sóng từ dữ liệu lúc đó); không nói "sắp hết", "cuối cùng"; không hứa giảm giá, quà, miễn ship ngoài Bán hàng; không bịa chất liệu, xuất xứ, công dụng ngoài thẻ; dòng "(chưa xác nhận)" không nói như sự thật; không kể đã mặc thử, đã dùng như người thật; không chê hàng nơi khác.',
+  ];
+}
+
+/**
+ * Dựng phiếu AI trả về thành các đoạn (chữ, đúng định dạng đang dùng — `loiNhac` / `loiNhacDoi`). Đoạn món có số không thấy
+ * trong thẻ thì kèm dòng "Kiểm lại". `loai` cho nháp KB1: mo_dau | mon | chen | ket_thuc.
+ */
+function dungDoan(p, spTheoSo, kieu = 'mai') {
+  return [
+    { loai: 'mo_dau', san_pham_id: null, loi_nhac: vietMotDoan(p.mo_dau, null, kieu, 'mo_dau') },
+    ...(p.doan || []).map((d) => {
+      const s = spTheoSo[Number(d.so)];
+      if (!s) return { loai: 'chen', san_pham_id: null, loi_nhac: vietMotDoan(d, null, kieu, 'chen') }; // đoạn giao lưu, Lời nhắn gửi
+      return { loai: 'mon', so: s.so, san_pham_id: s.id, loi_nhac: vietMotDoan(d, s, kieu, 'mon') };
+    }),
+    { loai: 'ket_thuc', san_pham_id: null, loi_nhac: vietMotDoan(p.ket_thuc, null, kieu, 'ket_thuc') },
+  ];
+}
+
+/**
+ * Chữ của một đoạn từ phần phiếu AI trả (KB1 dùng cả khi sửa một đoạn). Đoạn món: số không thấy trong thẻ → dòng "Kiểm lại".
+ * Radio: mở đầu luôn là Điểm tin, cuối là Điểm lại (dấu nhận ra kịch bản Radio — F-49), dù AI ghi tiết mục khác.
+ */
+function vietMotDoan(d, s, kieu = 'mai', loai = 'mon') {
+  return themDongHinh(vietLoiDoan(d, s, kieu, loai), d?.hinh);
+}
+
+/**
+ * F-152 (R2): ô `hinh` của phiếu → tối đa 4 dòng (TV1 R5) "Hình: …" / "Hình (sau 30 giây): …" ở cuối đoạn (sau lời — để đầu đoạn vẫn là
+ * "[Tiết mục]" / "Người dẫn:"). Mỗi dòng gọn một dòng, ≤ 80 ký tự.
+ */
+function dongHinh(hinh) {
+  return (Array.isArray(hinh) ? hinh : []).map((x) => String(x ?? '').replace(/[\n\r]+/g, ' ').replace(/^\s*(?:🎬\s*)?h[iì]nh\s*:\s*/iu, '').trim())
+    .filter(Boolean).slice(0, kichBan.TOI_DA_HINH).map((x) => {
+      const m = /^\(\s*sau\s*(\d{1,3})\s*(?:giây|giay|s)?\s*\)\s*:?\s*(.+)$/iu.exec(x);
+      return (m ? `Hình (sau ${m[1]} giây): ${m[2]}` : `Hình: ${x}`).slice(0, 80);
+    });
+}
+
+function themDongHinh(chu, hinh) {
+  const ds = dongHinh(hinh);
+  return ds.length ? `${chu}\n${ds.join('\n')}` : chu;
+}
+
+function vietLoiDoan(d, s, kieu, loai) {
+  if (kieu !== 'doi' && kieu !== 'radio') return loiNhac(d, s ? soLa(d, s) : []);
+  const radio = kieu === 'radio';
+  let x = d;
+  if (radio && loai === 'mo_dau') x = { ...d, tiet_muc: 'diem_tin' };
+  if (radio && loai === 'ket_thuc') x = { ...d, tiet_muc: 'diem_lai' };
+  let canhBao = [];
+  if (s) {
+    const nguon = cacSo(`${theKhongTon(s)} ${dongCaiDat().join(' ')}`);
+    canhBao = [...new Set(cacSo(loiCuaDoan(d)).filter((so) => !nguon.includes(so)))];
+  }
+  return loiNhacDoi(x, canhBao, { radio });
+}
 
 /**
  * AI soạn kịch bản từ các sản phẩm Đang bán rồi lưu thành kịch bản mới.
@@ -179,23 +306,7 @@ async function soanKichBan({ kieu = 'mai', nhaCungCap } = {}) {
     ...gioiThieu.map((m) => `### ${m.tieu_de}\n${m.noi_dung.trim()}`),
     '',
     '## Việc của bạn',
-    `Soạn kịch bản cho một buổi livestream bán quần áo khoảng 30–45 phút của ${shop}. Người dẫn cầm điện thoại live, giới thiệu hàng; ${ai} là trợ lý AI cùng dẫn, nói ra loa. Hai người như một cặp MC bán hàng ăn ý: nói qua lại, nối tiếp nhau, không ai đọc danh sách.`,
-    'Gọi sản phẩm bằng số kèm tên, ví dụ "áo số 12, sơ mi linen" — khách chốt bằng số. Cách chốt: bình luận "chốt" + số + màu + size (ví dụ "chốt 12 đen M").',
-    'Làm cho buổi live cuốn hút và liền mạch:',
-    '- Mở đầu có "móc câu": món hot nhất hôm nay (điểm hút nhất theo thẻ) để người xem ở lại; nhắc cách chốt.',
-    '- Mỗi đoạn một món: câu đầu nối từ đoạn trước, rồi điểm hút (chất liệu, form, dịp mặc — lấy từ Điểm nổi bật, Thông số), rồi giá, màu, size; cuối đoạn **luôn có lời mời chốt đúng số**, ví dụ "ưng thì chốt 12 kèm màu, size nha".',
-    '- Có thể gợi ý phối với món trong mục "Phối cùng" của thẻ.',
-    '- Lời người dẫn là câu nói tự nhiên có từ nối (mà, thêm nữa, đặc biệt, còn nếu…), không phải gạch đầu dòng khô.',
-    `- Câu của ${ai} nói ĐẦU đoạn, ngay khi người dẫn chuyển sang: dẫn vào món của chính đoạn đó — một điểm hút nhất, có khi hỏi người dẫn một câu; không nói về món kế tiếp; không lặp y lời người dẫn.`,
-    `- Nghỉ ngắn: sau mỗi 3–4 món chèn một đoạn giao lưu rất ngắn (so = 0, 2–3 câu): chào người mới, nhắc cách chốt, trả lời câu hay hỏi về size, ship (chỉ theo Sổ tay, Bán hàng); ${ai} tóm nhanh các món vừa nói.`,
-    `- Câu ngắn xen câu dài, có cảm xúc — câu cảm thán, câu hỏi gợi mở. Cả kịch bản dùng chữ "nhé" tối đa ${NHE_TOI_DA} lần; không câu nào cũng "ạ" hay "nha".`,
-    `- mo_dau: móc câu, chào, giới thiệu ${shop}, hôm nay có ${ds.length} mẫu, cách chốt; ${ai} tự giới thiệu là trợ lý AI của shop.`,
-    `- doan: mỗi sản phẩm đúng một đoạn, đủ ${ds.length} món; ô so ghi đúng số sản phẩm. Xếp món hấp dẫn trước; chèn đoạn giao lưu (so = 0) như trên.`,
-    '  nguoi_dan: 3–5 câu: điểm hút, chất liệu, form, dịp mặc, giá, màu, size, lời mời chốt.',
-    `  mai: 1–2 câu ${ai} nói khi vào đoạn.`,
-    `- ket_thuc: tóm vài món nổi bật, nhắc ai đã chốt mở tin nhắn của shop để xác nhận đơn, cảm ơn; ${ai} chào tạm biệt.`,
-    `- cach_noi (mọi đoạn): gợi ý ngắn cách ${ai} nói ở đoạn đó, 2–6 chữ, đổi theo nội dung (hào hứng ở điểm hút, chậm lại rõ ràng ở giá, vui ở giao lưu, ấm ở kết). Hai đoạn liền nhau không dùng cùng một cách nói.`,
-    'Luật (quảng cáo, Luật Trí tuệ nhân tạo): giá chép đúng thẻ (giá riêng từng màu × cỡ nếu có); chỉ nói "giảm từ …" khi thẻ có Giá gốc; **không ghi số lượng còn** (số còn đổi liên tục — chỉ nói trên sóng từ dữ liệu lúc đó); không nói "sắp hết", "cuối cùng"; không hứa giảm giá, quà, miễn ship ngoài Bán hàng; không bịa chất liệu, xuất xứ, công dụng ngoài thẻ; dòng "(chưa xác nhận)" không nói như sự thật; không kể đã mặc thử, đã dùng như người thật; không chê hàng nơi khác.',
+    ...viecMai(ds.length, shop, ai),
     `Hôm nay là ${homNay()}.`,
   ].filter((x) => x !== '').join('\n');
 
@@ -213,15 +324,7 @@ async function soanKichBan({ kieu = 'mai', nhaCungCap } = {}) {
   if (!kq.ok) return kq;
 
   const p = kq.ketQua;
-  const doan = [
-    { san_pham_id: null, loi_nhac: loiNhac(p.mo_dau) },
-    ...p.doan.map((d) => {
-      const s = spTheoSo[Number(d.so)];
-      if (!s) return { san_pham_id: null, loi_nhac: loiNhac(d) }; // đoạn giao lưu ngắn
-      return { san_pham_id: s.id, loi_nhac: loiNhac(d, soLa(d, s)) };
-    }),
-    { san_pham_id: null, loi_nhac: loiNhac(p.ket_thuc) },
-  ];
+  const doan = dungDoan(p, spTheoSo, 'mai').map(({ san_pham_id: id, loi_nhac: loi }) => ({ san_pham_id: id, loi_nhac: loi }));
   const gioPhut = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     .format(new Date());
   const ten = `Kịch bản AI · ${tenGon(p.ten) || 'Live bán hàng'} · ${gioPhut}`.slice(0, 100);
@@ -288,7 +391,7 @@ function luocDoDoi(tenAiDs, { radio = false } = {}) {
       mo_dau: chung,
       doan: {
         type: 'array',
-        items: { type: 'object', properties: { so: SO, ...doan }, required: ['so', ...req], additionalProperties: false },
+        items: { type: 'object', properties: { so: SO, ...doan, hinh: HINH }, required: ['so', ...req, 'hinh'], additionalProperties: false },
       },
       ket_thuc: chung,
     },
@@ -367,7 +470,9 @@ function loiNhacDoi(d, canhBao = [], { radio = false } = {}) {
   const thoai = (d.thoai || []).filter((l) => String(l.loi || '').trim());
   const cho = d.tiet_muc === 'do_vui' && d.cho_sau_luot > 0 && d.cho_sau_luot < thoai.length ? d.cho_sau_luot : 0;
   const baiHat = radio && d.tiet_muc === 'loi_nhan' && d.bai_hat_sau_luot > 0 && d.bai_hat_sau_luot <= thoai.length ? d.bai_hat_sau_luot : 0;
+  const nhip = viTriNhip(d.nhip, thoai.length);
   thoai.forEach((l, i) => {
+    dong.push(...(nhip.get(i) || []));
     if (cho && i === cho) dong.push(`[Chờ bình luận ${Math.min(60, Math.max(10, Number(d.cho_giay) || 20))} giây]`);
     if (baiHat && i === baiHat) dong.push('[Bài hát]');
     const { cachNoi: trongCau, loi } = kichBan.tachCachNoi(String(l.loi).trim());
@@ -381,27 +486,27 @@ function loiNhacDoi(d, canhBao = [], { radio = false } = {}) {
 }
 
 /** Luật chung cho kịch bản đội và Radio (#52, #71). */
-function luatChung(shop) {
+function luatChung(shop, { ngay = true } = {}) {
   return [
     'Luật bắt buộc (Luật Trí tuệ nhân tạo, quảng cáo, bảo vệ người tiêu dùng):',
     `- mo_dau: mỗi nhân vật tự giới thiệu mình là trợ lý AI của ${shop} (một câu ngắn).`,
     '- Không nhân vật nào kể đã mặc thử, đã dùng như người thật ("em mặc rồi mát lắm" là sai); không đóng vai chủ shop hay khách mua.',
     '- Giá chép đúng thẻ; chỉ nói "giảm từ …" khi thẻ có Giá gốc; **không ghi số lượng còn** (số còn đổi liên tục; MOZA tự chen câu "vừa chốt", "vừa hết", "còn ít" bằng dữ liệu thật); không nói "sắp hết", "cuối cùng".',
     '- Không hứa giảm giá, quà, miễn ship ngoài mục Bán hàng; không bịa chất liệu, xuất xứ, công dụng ngoài thẻ; dòng "(chưa xác nhận)" không nói như sự thật; không chê hàng nơi khác. Đố vui chỉ chúc mừng, không treo thưởng.',
-    `- Hôm nay là ${homNay()}.`,
+    ...(ngay ? [`- Hôm nay là ${homNay()}.`] : []), // KB1 (R4): khối nguồn đệm không chứa ngày — ngày đặt ở phần đổi
     'Gọi món bằng số kèm tên ("áo số 12, sơ mi linen"). Cuối mỗi đoạn sản phẩm có lời mời chốt đúng số: "chốt 12 kèm màu, size".',
   ];
 }
 
 /** Lời dặn riêng của kiểu Radio {ten_shop} (#74, F-49): hai MC trò chuyện ấm như đài phát thanh. */
-function viecRadio(soSp, shop) {
+function viecRadio(soSp, shop, { theoDanY = false } = {}) {
   return [
     `Kiểu kịch bản lần này: **Radio ${shop}** — dẫn như một chương trình phát thanh được yêu thích: hữu ích, gần gũi, cuốn hút. Đội trợ lý AI trên là các MC của đài: trò chuyện ấm áp, nối nhau nhịp nhàng, gọi người xem là "quý vị và các bạn" hoặc "cả nhà". Người dẫn thật chỉ thỉnh thoảng chen vào nên kịch bản không viết lời cho người dẫn. Buổi live khoảng 30–45 phút.`,
-    ...luatChung(shop),
+    ...(theoDanY ? [] : luatChung(shop)), // KB1: luật chung đã nằm trong khối nguồn đệm
     '- Không nói giờ hiện tại: phần mềm tự báo giờ sau nhạc hiệu và sau mỗi bài hát.',
     'Các tiết mục (tiet_muc):',
     `- mo_dau (diem_tin — Điểm tin hàng mới): vào thẳng lời chào của chương trình; mỗi nhân vật tự giới thiệu là trợ lý AI; điểm nhanh 3–4 món nổi bật nhất hôm nay (mỗi món một câu, điểm hút); cách chốt; mời quý vị bình luận lời chúc, lời nhắn gửi người thân để đội đọc lên sóng trước bài hát.`,
-    `- doan: mỗi sản phẩm đúng một đoạn (ban_tin — Bản tin sản phẩm), đủ ${soSp} món; ô so ghi đúng số. Hai MC trò chuyện như đọc bản tin: điểm hút trước, rồi chất liệu, form, dịp mặc, giá, màu, size; mỗi bản tin kèm **một mẹo hữu ích** lấy từ thẻ hoặc Sổ tay (cách giặt, cách chọn size, dịp mặc); cuối đoạn mời chốt.`,
+    `- doan: mỗi ${theoDanY ? 'món trong dàn ý' : 'sản phẩm'} đúng một đoạn (ban_tin — Bản tin sản phẩm), ${theoDanY ? 'đủ các món, đúng thứ tự dàn ý' : `đủ ${soSp} món`}; ô so ghi đúng số. Hai MC trò chuyện như đọc bản tin: điểm hút trước, rồi chất liệu, form, dịp mặc, giá, màu, size; mỗi bản tin kèm **một mẹo hữu ích** lấy từ thẻ hoặc Sổ tay (cách giặt, cách chọn size, dịp mặc); cuối đoạn mời chốt.`,
     '- Chen các đoạn không có sản phẩm (so = 0):',
     '  - loi_nhan (Lời nhắn gửi): sau mỗi 4–5 món một đoạn, cả kịch bản ít nhất một đoạn. 1–2 lượt mời: cảm ơn quý vị đã gửi lời nhắn, mời cùng nghe một bài hát; bai_hat_sau_luot = số lượt trước bài hát (phần mềm tự đọc lời chúc, giới thiệu tên bài rồi phát); sau đó 1–2 lượt quay lại với hàng. Không nêu tên bài, không bịa lời chúc.',
     `  - alo (Alo ${shop}): hộp thư — một người nêu câu khách hay hỏi (size, ship, đổi trả, thanh toán), người kia trả lời gọn **chỉ theo Sổ tay và mục Bán hàng**; Sổ tay không có thì nói shop sẽ báo trong tin nhắn. Nói "nhiều bạn hay hỏi", không bịa người hỏi.`,
@@ -411,16 +516,17 @@ function viecRadio(soSp, shop) {
     '- ket_thuc (diem_lai — Điểm lại): tóm vài món nổi bật, nhắc cách chốt, nhắc ai đã chốt mở tin nhắn của shop; **không chào tạm biệt** — chương trình còn tiếp.',
     'Giọng phát thanh:',
     '- Mỗi đoạn 30–70 giây, 4–10 lượt; mỗi lượt 1–2 câu ngắn, tối đa 2 con số; cach_noi đổi theo nội dung.',
+    LUAT_HINH,
     `- Có tung có hứng, thỉnh thoảng câu đùa duyên <chuckle>, tiếng chen |ừ|, |đúng rồi|. Cả kịch bản dùng "nhé" tối đa ${NHE_TOI_DA} lần.`,
     '- "loi" chỉ gồm đúng câu nhân vật nói ra loa: không chỉ dẫn sân khấu, không nhắc nhạc, không ghi chú.',
     '- bai_hat_sau_luot: chỉ đoạn loi_nhan có (> 0); đoạn khác ghi 0. cho_sau_luot, cho_giay: chỉ đố vui; đoạn khác ghi 0, dap_an [].',
   ];
 }
 
-function viecDoi(soSp, shop) {
+function viecDoi(soSp, shop, { theoDanY = false } = {}) {
   return [
     'Kiểu kịch bản lần này: **Đội AI dẫn** — cả buổi do đội trợ lý AI trên dẫn như một talk show bán hàng vui, cuốn hút: người hỏi, người đáp, tung hứng, trêu nhau. Người dẫn thật chỉ thỉnh thoảng chen vào nên kịch bản không viết lời cho người dẫn. Buổi live khoảng 30–45 phút.',
-    ...luatChung(shop),
+    ...(theoDanY ? [] : luatChung(shop)),
     'Làm cho talk show cuốn hút:',
     '- Vai do bạn chia và đổi qua các đoạn: có người hỏi đúng câu khách hay thắc mắc (mặc size gì, vải có nóng không, có co giãn không, giặt máy được không, phối với gì), có người đáp gọn đúng thẻ; có người pha trò. Gọi người xem là "cả nhà".',
     '- Mỗi đoạn một tiết mục (tiet_muc), đổi luân phiên: hoi_dap, so_ke (hai người mỗi người "bênh" một mẫu rồi chốt: chọn theo dáng người, dịp mặc), phoi_do (gợi ý phối giữa các món đang bán), gioi_thieu, ban_tin. Hai đoạn liền nhau không cùng tiết mục. Cả kịch bản có ít nhất một đoạn so_ke hoặc phoi_do.',
@@ -429,8 +535,10 @@ function viecDoi(soSp, shop) {
     '- "loi" chỉ gồm đúng câu nhân vật nói ra loa: không chỉ dẫn sân khấu, không ghi chú; cảm xúc ghi ở "cach_noi".',
     '- ket_thuc (chot_vong): tóm vài món nổi bật, nhắc cách chốt, nhắc mở tin nhắn của shop; **không chào tạm biệt** — buổi live còn tiếp.',
     '- Mỗi đoạn 30–70 giây, 4–10 lượt; mỗi lượt 1–2 câu ngắn, tối đa 2 con số.',
+    LUAT_HINH,
     `- **Đoạn nào cũng có ít nhất một chỗ vui**: trêu nhẹ, câu đùa duyên, kèm <laugh> hoặc <chuckle>, |ừ|, |thật á?|. Cả kịch bản dùng "nhé" tối đa ${NHE_TOI_DA} lần; không câu nào cũng "ạ" hay "nha".`,
-    `- doan: mỗi sản phẩm đúng một đoạn, đủ ${soSp} món; ô so ghi đúng số sản phẩm. Xếp món hấp dẫn trước.`,
+    theoDanY ? '- doan: mỗi món trong dàn ý đúng một đoạn, đủ các món, đúng thứ tự dàn ý; ô so ghi đúng số sản phẩm. Đoạn chèn (so = 0) đặt đúng chỗ dàn ý ghi.'
+      : `- doan: mỗi sản phẩm đúng một đoạn, đủ ${soSp} món; ô so ghi đúng số sản phẩm. Xếp món hấp dẫn trước.`,
   ];
 }
 
@@ -471,30 +579,227 @@ async function soanKichBanDoi({ nhaCungCap, radio = false } = {}) {
   if (!kq.ok) return kq;
 
   const p = kq.ketQua;
-  const soLaDoi = (d, s) => {
-    const nguon = cacSo(`${theKhongTon(s)} ${dongCaiDat().join(' ')}`);
-    return [...new Set(cacSo(loiCuaDoan(d)).filter((x) => !nguon.includes(x)))];
-  };
-  // Radio: mở đầu luôn là Điểm tin, cuối là Điểm lại (dấu nhận ra kịch bản Radio — F-49), dù AI ghi tiết mục khác.
-  const moDau = radio ? { ...p.mo_dau, tiet_muc: 'diem_tin' } : p.mo_dau;
-  const ketThuc = radio ? { ...p.ket_thuc, tiet_muc: 'diem_lai' } : p.ket_thuc;
-  const tuyChon = { radio };
-  const doan = [
-    { san_pham_id: null, loi_nhac: loiNhacDoi(moDau, [], tuyChon) },
-    ...p.doan.map((d) => {
-      const s = spTheoSo[Number(d.so)];
-      if (!s) return { san_pham_id: null, loi_nhac: loiNhacDoi(d, [], tuyChon) }; // đoạn giao lưu, Lời nhắn gửi
-      return { san_pham_id: s.id, loi_nhac: loiNhacDoi(d, soLaDoi(d, s), tuyChon) };
-    }),
-    { san_pham_id: null, loi_nhac: loiNhacDoi(ketThuc, [], tuyChon) },
-  ];
+  const doan = dungDoan(p, spTheoSo, radio ? 'radio' : 'doi').map(({ san_pham_id: id, loi_nhac: loi }) => ({ san_pham_id: id, loi_nhac: loi }));
   const gioPhut = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     .format(new Date());
   const ten = `${radio ? 'Radio' : 'Đội AI'} · ${tenGon(p.ten) || 'Live bán hàng'} · ${gioPhut}`.slice(0, 100);
   return { ok: true, kichBan: kichBan.taoKichBan({ ten, doan }), runId: kq.runId, nha: kq.nha, model: kq.model };
 }
 
+/* ==================== KB1: kiểm nháp trên chữ (docs/14 mục 4.5, R5) ==================== */
+
+/** Chữ được nói của một đoạn: bỏ dòng "Kiểm lại…", dòng "[…]" (tiết mục, chờ bình luận, bài hát), dòng "Đáp án:". */
+function chuDeKiemSo(loiNhac) {
+  return String(loiNhac ?? '').split('\n')
+    .filter((d) => !/^\s*-?\s*kiểm\s*lại/iu.test(d) && !/^\s*\[[^\]]*\]\s*$/u.test(d) && !/^\s*đáp\s*án\s*:/iu.test(d) && !kichBan.laDongMay(d)) // R3 + TV1: dòng Hình / Nhịp không phải lời nói: dòng Hình không phải lời nói
+    .join('\n');
+}
+
+/**
+ * F-152 (R3): kiểm riêng dòng "Hình:" của một đoạn — không hiểu được, video món không có, ảnh màu không có, quá 2 dòng → vàng (không chặn Duyệt).
+ * @returns {string[]}
+ */
+function kiemHinh(chu, s, ten) {
+  const { tachHinh } = kichBan;
+  const { docLenh, dung } = require('../../man-hinh-san-pham');
+  const t = tachHinh(chu);
+  const loi = t.thua.map((x) => `${ten}: tối đa ${kichBan.TOI_DA_HINH} dòng Hình mỗi đoạn — bỏ "${x.slice(0, 40)}".`);
+  for (const h of t.hinh) {
+    const lenh = docLenh(`chiếu ${h.cau}`, { soDangNoi: s?.so || null });
+    // docLenh có món thì câu lạ cũng thành "giới thiệu" — ở đây câu phải nói rõ là giới thiệu / sản phẩm mới tính là hiểu.
+    const laGioiThieu = lenh?.chieu?.mau === 'gioi_thieu' && !/gioi thieu|san pham|man hinh|the mon|^(so |mon |ao |quan |vay )?\d+$/.test(boDau(h.cau).trim());
+    if (!lenh || (!lenh.chieu && !lenh.canh) || laGioiThieu) { loi.push(`${ten}: dòng "Hình: ${h.cau}" MOZA chưa hiểu — chọn: ${HINH_CHON.join(', ')}.`); continue; }
+    const c = lenh.chieu;
+    if (!c) continue;
+    if (!c.so && c.mau !== 'danh_sach') { loi.push(`${ten}: "Hình: ${h.cau}" cần đoạn có món.`); continue; }
+    if (c.mau === 'video') {
+      let x = null;
+      try { x = sp.layTheoSo(c.so); x = x ? sp.laySanPham(x.id) : null; } catch { x = null; }
+      const ds = x?.video || [];
+      if (!ds.length || (c.loai && !ds.some((v) => v.loai === c.loai))) {
+        loi.push(`${ten}: món số ${c.so} chưa có ${c.loai ? `video ${(sp.LOAI_VIDEO[c.loai] || '').toLowerCase()}` : 'video'} — bỏ dòng "Hình: ${h.cau}" hoặc thêm video ở Sản phẩm.`);
+      }
+      continue;
+    }
+    try { dung(c); } catch (e) { loi.push(`${ten}: "Hình: ${h.cau}" — ${e.message}`); }
+  }
+  return loi;
+}
+
+/** Dòng có nhãn "Tên:" ở đầu — tên ≤ 30 ký tự, không có số, không phải dòng gạch đầu. */
+const NHAN_DONG = /^\s*([\p{L}][\p{L} .'’-]{0,29})\s*:\s*\S/u;
+
+/** Phút ước tính một đoạn thoại đội AI (đọc trọn): ~150 chữ / phút, bài hát ~3,5 phút, chờ bình luận theo số giây. */
+function phutThoai(loiNhac) {
+  const chu = chuDeKiemSo(loiNhac).replace(/^[^:\n]{1,30}:\s*(\([^)]*\)\s*)?/gmu, '');
+  let phut = (chu.match(/\p{L}+/gu) || []).length / 150;
+  if (/^\s*\[\s*bài\s+hát\s*\]\s*$/imu.test(loiNhac)) phut += 3.5;
+  const cho = /\[\s*chờ\s+bình\s+luận\s*(\d{1,3})?/iu.exec(loiNhac);
+  if (cho) phut += Number(cho[1] || 20) / 60;
+  return phut;
+}
+
+/** Câu hối thúc khan hiếm — kho đổi tới lúc live nên kịch bản không được viết (TV1 Y5); lúc phát dùng câu `con_it` theo kho thật. */
+const KHAN_HIEM = /(?<!\p{L})(sắp hết|chỉ còn|còn có \d+|cháy hàng|hết là hết)(?!\p{L})/iu;
+const tuCuaCau = (s) => new Set(boDau(String(s || '')).toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 1));
+
+/**
+ * TV1 (docs/18 mục 4.5): bộ kiểm "trải nghiệm mua hàng". Khan hiếm bịa → đỏ cho mọi nháp. Phần còn lại chỉ khi nháp theo mẫu (dàn ý.mau):
+ * đoạn món thiếu giới thiệu / chứng minh / cách đặt-chốt, cả bài thiếu gỡ băn khoăn, đoạn cuối thiếu cảm ơn & hẹn → đỏ;
+ * hai lần mời chốt cách nhau quá 6 phút, câu mở đầu giống ≥ 70% mở đầu 3 kịch bản gần nhất → vàng.
+ */
+function kiemMuaHang(ds, danY, them) {
+  ds.forEach((d, i) => {
+    const m = KHAN_HIEM.exec(kichBan.tachHinh(d.loi_nhac).loi_nhac_sach);
+    if (m) them(d.ma, 'do', `Đoạn ${i + 1}: không viết "${m[1]}" trong kịch bản (kho đổi tới lúc live) — lúc live MOZA tự nhắc khi hàng còn ít thật.`);
+  });
+  const mau = danY.mau ? require('../../nghiep-vu/mau-kich-ban').layMau(danY.mau) : null;
+  if (!mau || !ds.length) return;
+  const soMon = ds.filter((d) => d.san_pham_id).length;
+  if (soMon < mau.so_mon[0] || soMon > mau.so_mon[1]) {
+    them(null, 'vang', `Mẫu "${mau.ten}" hợp ${mau.so_mon[0]}–${mau.so_mon[1]} món, kịch bản có ${soMon} món — buổi sẽ lệch độ dài ${mau.phut} phút.`);
+  }
+  const nhipDoan = ds.map((d) => kichBan.tachHinh(d.loi_nhac).nhip);
+  ds.forEach((d, i) => {
+    if (!d.san_pham_id) return;
+    const n = nhipDoan[i];
+    const thieu = [['gioi_thieu', 'giới thiệu'], ['chung_minh', 'chứng minh']].filter(([k]) => !n.includes(k)).map(([, t]) => t);
+    if (!n.includes('cach_dat') && !n.includes('chot')) thieu.push('cách đặt / chốt');
+    if (thieu.length) them(d.ma, 'do', `Đoạn ${i + 1}: theo mẫu "${mau.ten}", đoạn món cần nhịp ${thieu.join(', ')} — khách chưa đủ thông tin để mua.`);
+  });
+  if (!nhipDoan.flat().includes('go_ban_khoan')) them(null, 'do', 'Kịch bản chưa có nhịp Gỡ băn khoăn (size, giao hàng, đổi trả) — thêm trước khi duyệt.');
+  if (!nhipDoan.at(-1).includes('cam_on_hen')) them(ds.at(-1).ma, 'do', 'Đoạn cuối cần nhịp Cảm ơn & hẹn (nhắc xác nhận đơn qua Messenger, hẹn buổi sau).');
+  // Ước giờ theo thời lượng nhịp cùng loại của mẫu. Một nhịp tính là "mời chốt" khi là cach_dat / chot, hoặc lời của nhịp có "chốt <số>".
+  const giay = new Map(mau.nhip.map((x) => [x.loai, x.giay]));
+  const nhipCoMoi = [];
+  for (const d of ds) {
+    for (const dong of String(d.loi_nhac || '').split('\n')) {
+      const m = kichBan.DONG_NHIP.exec(dong);
+      if (m) nhipCoMoi.push({ loai: m[1].toLowerCase(), moi: ['chot', 'cach_dat'].includes(m[1].toLowerCase()) });
+      else if (nhipCoMoi.length && /chot\s*(so\s*)?\d/.test(boDau(dong).toLowerCase())) nhipCoMoi.at(-1).moi = true;
+    }
+  }
+  let t = 0;
+  let chotTruoc = 0;
+  for (const n of nhipCoMoi) {
+    if (n.moi && t - chotTruoc > 360) {
+      them(null, 'vang', `Có quãng hơn 6 phút không mời chốt (khoảng phút ${Math.round(chotTruoc / 60)} → ${Math.round(t / 60)}) — khách xem giữa chừng dễ không biết cách đặt.`);
+      break;
+    }
+    t += giay.get(n.loai) || 60;
+    if (n.moi) chotTruoc = t;
+  }
+  // Câu mở đầu lặp lại (Y6): so tập từ với đoạn đầu 3 kịch bản gần nhất.
+  const dau = tuCuaCau(kichBan.tachHinh(ds[0].loi_nhac).loi_nhac_sach);
+  if (dau.size >= 5) {
+    let cu = [];
+    try { cu = kichBan.danhSachKichBan().slice(0, 3); } catch { cu = []; }
+    for (const k of cu) {
+      const b = tuCuaCau(kichBan.tachHinh(k.doan?.[0]?.loi_nhac || '').loi_nhac_sach);
+      const chung = [...dau].filter((x) => b.has(x)).length;
+      if (b.size >= 5 && chung / Math.max(dau.size, b.size) >= 0.6) {
+        them(ds[0].ma, 'vang', `Đoạn 1 giống mở đầu kịch bản "${k.ten}" — khách xem nhiều buổi sẽ thấy lặp, đổi câu móc khác.`);
+        break;
+      }
+    }
+  }
+}
+/**
+ * Kiểm một nháp kịch bản trên CHỮ của từng đoạn (sau mọi thay đổi, cả khi người sửa tay). Đỏ = chưa duyệt được; vàng = kiểm lại.
+ * Đủ món theo DÀN Ý đã chốt (M4), không theo cả kho. Không lưu kết quả — tính lại mỗi lần đọc.
+ * @param {{dan_y?:object, doan?:object[]}} nhap
+ * @returns {{doan:Object<string,{muc:'do'|'vang', chu:string}[]>, chung:{muc:'do'|'vang', chu:string}[], so_do:number, so_vang:number, phut_uoc:number|null}}
+ */
+function kiemNhap(nhap) {
+  const doiAi = require('../../nghiep-vu/doi-ai');
+  const danY = nhap?.dan_y || {};
+  const kieu = ['doi', 'radio'].includes(danY.kieu) ? danY.kieu : 'mai';
+  const ds = Array.isArray(nhap?.doan) ? nhap.doan : [];
+  const kq = { doan: {}, chung: [], so_do: 0, so_vang: 0, phut_uoc: null };
+  const them = (ma, muc, chu) => {
+    (ma ? (kq.doan[ma] ||= []) : kq.chung).push({ muc, chu });
+    kq[muc === 'do' ? 'so_do' : 'so_vang'] += 1;
+  };
+  if (!ds.length) them(null, 'do', 'Nháp chưa có đoạn nào.');
+
+  const doi = kieu !== 'mai';
+  const tenNv = doi ? doiAi.tenNhanVat() : [];
+  const tenDuoc = new Set([...tenNv, 'Người dẫn', 'Nguoi dan'].map((t) => boDau(t)));
+  // Số được phép thêm (không phải giá): số các món trong nháp, số món, độ dài buổi theo dàn ý.
+  const soMon = ds.filter((d) => d.san_pham_id).length;
+  const daCo = new Map();
+  const soThem = new Set([String(soMon), String(danY.phut || ''), ...(danY.mon || []).map((m) => String(m.so))]);
+  let chen = 0;
+  let loiNhan = 0;
+  let phut = 0;
+
+  ds.forEach((d, i) => {
+    const ten = `Đoạn ${i + 1}`;
+    const chu = String(d.loi_nhac ?? '');
+    let s = null;
+    if (d.san_pham_id) {
+      try { s = sp.laySanPham(d.san_pham_id); } catch { them(d.ma, 'do', `${ten}: sản phẩm của đoạn này đã bị xóa — bỏ đoạn.`); return; }
+      daCo.set(s.so, (daCo.get(s.so) || 0) + 1);
+      if (s.trang_thai !== 'dang_ban') them(d.ma, 'do', `${ten}: ${sp.tenDayDu(s)} không còn Đang bán — bỏ đoạn hoặc chuyển món sang Đang bán.`);
+    } else if (!chu.trim()) {
+      them(d.ma, 'do', `${ten}: đoạn trống — ghi lời hoặc bỏ đoạn.`);
+      return;
+    }
+    if (!s && d.loai !== 'mo_dau' && d.loai !== 'ket_thuc') {
+      const t = doi ? doiAi.tachThoai(chu, tenNv) : null;
+      if (t && (t.baiHat || boDau(t.tietMuc) === 'loi nhan gui')) loiNhan += 1;
+      else chen += 1;
+    }
+    if (doi) phut += phutThoai(chu);
+
+    if (s && !chu.trim()) {
+      // Khung "Tạo nhanh" / "Kịch bản trống": người dẫn tự nói theo thẻ — không chặn, chỉ nhắc.
+      them(d.ma, 'vang', `${ten}: chưa có lời — người dẫn tự nói theo thẻ sản phẩm.`);
+      return;
+    }
+    // R3: lời kiểm trên chữ được NÓI (dòng "Hình: video mặc thử" không phải kể đã mặc thử); dòng Hình kiểm riêng → vàng.
+    for (const x of loiNoiDung(kichBan.tachHinh(chu).loi_nhac_sach, ten, s?.so || 0)) them(d.ma, 'do', x);
+    for (const x of kiemHinh(chu, s, ten)) them(d.ma, 'vang', x);
+
+    if (doi) {
+      let coLuot = false;
+      for (const dong of chu.split('\n')) {
+        const m = NHAN_DONG.exec(dong);
+        if (!m || /^\s*-/.test(dong) || /^(đáp án|kiểm lại)$/iu.test(m[1].trim()) || kichBan.laDongMay(dong)) continue; // R3 + TV1 Nhịp
+        if (tenDuoc.has(boDau(m[1].trim()))) { if (boDau(m[1].trim()) !== 'nguoi dan') coLuot = true; continue; }
+        them(d.ma, 'do', `${ten}: "${m[1].trim()}" không phải nhân vật của Đội AI (${tenNv.join(', ')}) — sửa tên, nếu không lời này sẽ bị nối vào lượt trước.`);
+      }
+      if (!coLuot) them(d.ma, 'do', `${ten}: chưa có lượt nói nào dạng "Tên: lời" của Đội AI.`);
+    }
+
+    // Số lạ: đoạn món so với thẻ của nó (và các món được nhắc), đoạn chung so với mọi thẻ được nhắc + Sổ tay + Bán hàng.
+    const noi = chuDeKiemSo(chu);
+    const nguon = new Set(require('../../doi-ai/phong-thu').nguonSo({ sanPhamId: s?.id || null, chu: noi }).so.split(' '));
+    const la = [...new Set(cacSo(noi).filter((x) => !nguon.has(x) && !soThem.has(x) && !(s && x === String(s.so))))];
+    if (la.length) them(d.ma, 'vang', `${ten}: số ${la.join(', ')} không thấy trong thẻ sản phẩm / Sổ tay — kiểm lại trước khi nói.`);
+  });
+
+  kiemMuaHang(ds, danY, them);
+  for (const m of danY.mon || []) if (!daCo.get(Number(m.so))) them(null, 'do', `Món số ${m.so} có trong dàn ý nhưng chưa có đoạn.`);
+  for (const [so, n] of daCo) if (n > 1) them(null, 'do', `Món số ${so} có ${n} đoạn; mỗi món đúng một đoạn.`);
+  if (kieu === 'radio' && ds.length && !loiNhan) them(null, 'do', 'Kịch bản Radio cần ít nhất một đoạn Lời nhắn gửi (có chỗ [Bài hát]).');
+
+  const nhe = (ds.map((d) => d.loi_nhac || '').join(' ').normalize('NFC').match(/(?<!\p{L})nhé(?!\p{L})/giu) || []).length;
+  if (nhe > NHE_TOI_DA) them(null, 'vang', `Dùng chữ "nhé" ${nhe} lần; cả kịch bản nên tối đa ${NHE_TOI_DA} lần.`);
+  const toiDaChen = doi ? Math.max(2, Math.ceil(soMon / 2)) : Math.max(1, Math.ceil(soMon / 3));
+  if (chen > toiDaChen) them(null, 'vang', `Có ${chen} đoạn chèn giữa các món; nên tối đa ${toiDaChen} — nghỉ ngắn thôi.`);
+  // Thời lượng chỉ ước được khi thoại đọc trọn (Đội AI, Radio); kiểu Mai người dẫn tự nói theo ý nên không ước.
+  if (doi && ds.length) {
+    kq.phut_uoc = Math.round(phut);
+    if (danY.phut > 0 && Math.abs(phut - danY.phut) / danY.phut > 0.25) {
+      them(null, 'vang', `Thoại đọc hết khoảng ${kq.phut_uoc} phút, dàn ý ghi ${danY.phut} phút — lệch hơn 25%.`);
+    }
+  }
+  return kq;
+}
+
 module.exports = {
+  viecMai, dungDoan, vietMotDoan, dongHinh, themNhipLuocDo, viTriNhip, NHIP, kiemHinh, HINH_CHON, kiemNhap, luatChung, viecDoi, viecRadio, theKhongTon, loiNhac, homNay, tenGon,
   soanKichBan, tichSai, soLa, cacSo, demNhe, LUOC_DO, NHE_TOI_DA, coMoiChot, loiNoiDung,
   soanKichBanDoi, tichSaiDoi, loiNhacDoi, luocDoDoi, demNheDoi, TIET_MUC, TIET_MUC_RADIO, tietMucRadio,
 };

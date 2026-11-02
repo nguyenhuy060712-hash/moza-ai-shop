@@ -1,0 +1,15 @@
+{
+  "_ghi_chu": "Lời tục / lời xấu — bình luận có một trong các cụm này KHÔNG lên sóng (F-149, #164, docs/16 Q3). So nguyên từ, chữ thường. 'co_dau': so trên chữ có dấu (vì bỏ dấu sẽ trùng chữ thường: 'lớn', 'buổi', 'các', 'đeo'). 'khong_dau': so trên chữ đã bỏ dấu — chỉ những cách viết tắt / không dấu không trùng chữ thường. Shop sửa được; nghi thì thêm vào (chỉ mất một lần hiện, không mất đơn).",
+  "co_dau": [
+    "đụ", "địt", "đéo", "lồn", "buồi", "cặc", "đĩ", "điếm", "đ.m", "đm", "đmm", "đcm", "đkm", "đếch",
+    "chó đẻ", "đồ chó", "con chó", "thằng chó", "óc chó", "mẹ mày", "bố mày", "cha mày", "tổ cha", "tổ sư",
+    "ngu như chó", "ngu như bò", "thằng ngu", "con ngu", "đồ ngu", "ngu vãi", "ngu vl", "mất dạy", "vô học", "khốn nạn",
+    "súc vật", "súc sinh", "cút đi", "câm mồm", "im mồm", "đồ điên", "thần kinh", "rác rưởi", "đồ rác",
+    "lừa đảo", "lừa đảo à", "bọn lừa", "hàng dỏm", "vãi lồn", "vãi chưởng", "vãi đái", "dâm", "sex", "khiêu dâm"
+  ],
+  "khong_dau": [
+    "dm", "dmm", "dcm", "dcmm", "dkm", "dmcs", "dml", "vcl", "vkl", "vl", "vcc", "vloz", "cmm", "clgt", "clm", "cl", "cc",
+    "dit", "djt", "du ma", "dit me", "dit con me", "deo me", "oc cho", "cho de", "me may", "lon me",
+    "fuck", "fck", "fuk", "shit", "bitch", "wtf", "scam"
+  ]
+}

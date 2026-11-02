@@ -5,10 +5,14 @@
  *
  *  - Có phiên "chờ live" → hỏi Facebook định kỳ; thấy đúng một live đang phát → tự gắn vào phiên.
  *    Page có từ 2 live trở lên → không tự đoán, hỏi người dùng chọn live nào.
- *  - Đang live → nhận luồng bình luận trực tiếp, lưu, đẩy lên màn hình; live biến mất trên Page → tự kết thúc phiên.
- *  - Luồng trực tiếp hỏng → hỏi Facebook mỗi 3 giây (không sót bình luận: đọc lại từ bình luận cuối đã nhận),
+ *  - Đang live → nhận luồng bình luận trực tiếp, lưu, đẩy lên màn hình.
+ *  - F-130: Facebook XÁC NHẬN live đã xong (video xem lại) → kết thúc phiên ngay. Chỉ KHÔNG THẤY live (điện thoại rớt mạng,
+ *    Facebook trả trống) → báo "Mất tín hiệu live" (`live.mat_tin_hieu`), chưa kết thúc; mất liền 90 giây mới kết thúc.
+ *    Trong 10 phút sau đó Page phát đúng một live mới → hỏi "Nối vào buổi đang dở?" (`live.hoi_noi_lai`).
+ *  - Luồng trực tiếp hỏng, hoặc im quá 30 giây không có mẩu dữ liệu nào (F-132) → hỏi Facebook mỗi 3 giây,
  *    30 giây thử mở lại luồng trực tiếp một lần.
- *  - Khởi động lại phần mềm giữa buổi live → lần quét đầu tự mở lại luồng bình luận.
+ *  - Không sót bình luận (F-132): mốc đọc bù là bình luận cuối ĐÃ LƯU của phiên; mỗi lần mở luồng (kể cả sau khởi động lại)
+ *    đọc bù một lần; trùng bị chặn bằng `fb_id`.
  *
  * Bình luận mới đi qua cửa hook `khi_tin_den` (A.3): đóng khung lời người dùng, ẩn bình luận lộ số
  * điện thoại / CCCD. Bình luận còn lại chuyển cho AI của phòng live (phong-ai.js: Director, Co-host).
@@ -22,6 +26,10 @@ const HOI_DINH_KY_MS = 3000;
 const THU_LAI_LUONG_MS = 30000;
 const HOI_XEM_MS = 60000; // F-70: hỏi số người xem (live_views) mỗi phút để nhắc cách chốt khi người xem tăng
 const TU_NHAN_MS = 60000; // F-109: kiểm mỗi phút, tới hẹn 15 phút thì Mai tự nhận là trợ lý AI
+const CHO_MAT_LIVE_MS = 90000; // F-130: mất liền chừng này mới coi là hết live (khóa Cài đặt `cho_mat_live_giay` sửa được)
+const NOI_LAI_MS = 10 * 60000; // F-130: sau khi tự kết thúc, còn hỏi nối live mới trong 10 phút
+const HOI_NOI_LAI_MS = 5000; //   … hỏi Facebook mỗi 5 giây (không có phiên mở thì không cần nhanh hơn)
+const IM_LANG_MS = 30000; // F-132: luồng trực tiếp im chừng này (không cả tiếng ping) → coi như treo
 
 class PhongLive {
   /**
@@ -30,8 +38,16 @@ class PhongLive {
    *   layKetNoi: chọn bộ Kết nối cho phiên (trước M5 luôn là Facebook giả).
    *   ai: AI của phòng live (phong-ai.js); không có thì phòng live chỉ nhận và lưu bình luận.
    */
-  constructor({ layKetNoi, phat, ai = null, khiKetThuc = null, hoiDinhKyMs = HOI_DINH_KY_MS, thuLaiLuongMs = THU_LAI_LUONG_MS, hoiXemMs = HOI_XEM_MS }) {
+  constructor({ layKetNoi, phat, ai = null, khiKetThuc = null, hoiDinhKyMs = HOI_DINH_KY_MS, thuLaiLuongMs = THU_LAI_LUONG_MS, hoiXemMs = HOI_XEM_MS,
+    choMatLiveMs = null, imLangMs = IM_LANG_MS, noiLaiMs = NOI_LAI_MS, hoiNoiLaiMs = HOI_NOI_LAI_MS }) {
     this.hoiXemMs = hoiXemMs;
+    this.choMatLiveMsCo = choMatLiveMs; // null → đọc Cài đặt mỗi lần
+    this.imLangMs = imLangMs;
+    this.noiLaiMs = noiLaiMs;
+    this.hoiNoiLaiMs = hoiNoiLaiMs;
+    this.matTinHieu = null; // { phienId, tuLuc } — F-130
+    this.choNoiLai = null; // { phienId, pageId, liveCu, hetLuc, hoiLuc } — F-130
+    this.hoiNoiLai = null; // { phien_id, live } đang hỏi người dẫn
     this.layKetNoi = layKetNoi;
     this.phat = phat;
     this.ai = ai;
@@ -40,7 +56,6 @@ class PhongLive {
     this.thuLaiLuongMs = thuLaiLuongMs;
     this.luong = null; // { phienId, cachDoc: 'truc_tiep' | 'hoi_dinh_ky', dong, thuLaiLuc }
     this.nhieuLive = null; // { phienId, live: [...] } khi Page có từ 2 live, chờ người dùng chọn
-    this.binhLuanCuoiLuc = null;
     this.dangQuet = false;
     this.hen = null;
   }
@@ -60,6 +75,11 @@ class PhongLive {
     this.dongLuong();
   }
 
+  get choMatLiveMs() {
+    if (this.choMatLiveMsCo != null) return this.choMatLiveMsCo;
+    try { return Math.max(15, Number(require('./nghiep-vu/cai-dat').doc('cho_mat_live_giay', 90)) || 90) * 1000; } catch { return CHO_MAT_LIVE_MS; }
+  }
+
   async quet() {
     if (this.dangQuet) return;
     this.dangQuet = true;
@@ -67,11 +87,16 @@ class PhongLive {
       const p = live.phienDangMo();
       if (!p) {
         this.nhieuLive = null;
-        return this.dongLuong();
+        this.matTinHieu = null;
+        this.dongLuong();
+        return await this.timNoiLai();
       }
+      if (this.choNoiLai) this.boNoiLai();
       const fb = this.layKetNoi(p);
       const dangPhat = await fb.timLiveDangPhat();
       if (p.trang_thai === 'cho_live') {
+        // HT2 (R5): đang Lên sóng bằng nút của MOZA (đếm ngược trước khi gắn) → không tự gắn live nào, không hỏi chọn live.
+        if (this.giuGan?.phienId === p.id) return;
         if (dangPhat.length === 1) {
           this.nhieuLive = null;
           this.gan(p, dangPhat[0], fb);
@@ -82,15 +107,89 @@ class PhongLive {
         }
         return;
       }
-      if (!dangPhat.some((x) => x.id === p.fb_live_video_id)) {
-        this.ketThuc(p.id, 'Live đã kết thúc trên Page');
-        return;
+      if (!dangPhat.some((x) => x.id === p.fb_live_video_id)) return await this.khongThayLive(p, fb);
+      if (this.matTinHieu?.phienId === p.id) {
+        console.log(`  [phòng live] có lại tín hiệu live sau ${Math.round((Date.now() - this.matTinHieu.tuLuc) / 1000)} giây`);
+        this.matTinHieu = null;
+        this.phat('live.mat_tin_hieu', { phien_id: p.id, mat: false });
       }
       if (this.luong?.phienId !== p.id) this.moLuong(p, fb);
       else if (this.luong.cachDoc === 'hoi_dinh_ky' && Date.now() >= this.luong.thuLaiLuc) this.moLuong(p, fb);
     } finally {
       this.dangQuet = false;
     }
+  }
+
+  /**
+   * F-130: Facebook không còn thấy live của phiên. Xác nhận đã xong (video xem lại) → kết thúc ngay; chưa rõ → chờ, báo
+   * "Mất tín hiệu", mất liền `choMatLiveMs` mới kết thúc. Trong lúc chờ không đụng tới luồng bình luận, Mai, micro, giờ giữ.
+   */
+  async khongThayLive(p, fb) {
+    // HT2 (R5): live MOZA vừa tạo — Facebook có thể chưa liệt kê LIVE ngay: hoãn "mất tín hiệu" 60 giây đầu.
+    if (this.liveMoza?.phienId === p.id && Date.now() - this.liveMoza.luc < 60000) return;
+    let tt = 'khong_ro';
+    try { if (fb.trangThaiLive) tt = await fb.trangThaiLive(p.fb_live_video_id); } catch { /* mạng lỗi: chưa rõ */ }
+    if (tt === 'da_ket_thuc') return this.tuKetThuc(p, 'Live đã kết thúc trên Page');
+    const bayGio = Date.now();
+    const cho = this.choMatLiveMs;
+    if (this.matTinHieu?.phienId !== p.id) {
+      this.matTinHieu = { phienId: p.id, tuLuc: bayGio };
+      console.warn(`  [phòng live] mất tín hiệu live ${p.fb_live_video_id} — chờ ${Math.round(cho / 1000)} giây trước khi kết thúc`);
+      this.phat('live.mat_tin_hieu', { phien_id: p.id, mat: true, tu_luc: new Date(bayGio).toISOString(), cho_giay: Math.round(cho / 1000) });
+      return;
+    }
+    if (bayGio - this.matTinHieu.tuLuc >= cho) {
+      this.matTinHieu = null;
+      this.tuKetThuc(p, `Mất tín hiệu live quá ${Math.round(cho / 1000)} giây`);
+    }
+  }
+
+  /** Phiên tự kết thúc vì Facebook (không phải người dẫn bấm) → còn 10 phút hỏi nối live mới. */
+  tuKetThuc(p, lyDo) {
+    const kq = this.ketThuc(p.id, lyDo);
+    this.choNoiLai = { phienId: p.id, pageId: p.page_id || null, liveCu: p.fb_live_video_id, hetLuc: Date.now() + this.noiLaiMs, hoiLuc: 0 };
+    return kq;
+  }
+
+  /** Không có phiên mở mà còn hạn nối lại: Page có đúng một live mới (khác live cũ) → hỏi người dẫn. */
+  async timNoiLai() {
+    const c = this.choNoiLai;
+    if (!c) return;
+    const bayGio = Date.now();
+    if (bayGio >= c.hetLuc) return this.boNoiLai();
+    if (bayGio - c.hoiLuc < this.hoiNoiLaiMs) return;
+    c.hoiLuc = bayGio;
+    const fb = this.layKetNoi(live.layPhien(c.phienId));
+    const moi = (await fb.timLiveDangPhat()).filter((x) => x.id !== c.liveCu && (!c.pageId || !x.page_id || x.page_id === c.pageId));
+    const l = moi.length === 1 ? moi[0] : null;
+    if ((this.hoiNoiLai?.live?.id || null) === (l?.id || null)) return;
+    this.hoiNoiLai = l ? { phien_id: c.phienId, live: l } : null;
+    this.phat('live.hoi_noi_lai', { phien_id: c.phienId, live: l });
+  }
+
+  boNoiLai() {
+    const c = this.choNoiLai;
+    this.choNoiLai = null;
+    if (this.hoiNoiLai) {
+      this.hoiNoiLai = null;
+      this.phat('live.hoi_noi_lai', { phien_id: c?.phienId ?? null, live: null });
+    }
+  }
+
+  /** Người dẫn chạm "Nối vào buổi đang dở" (F-130): live mới gắn vào phiên cũ, mở lại luồng bình luận. */
+  async noiLai(phienId, fbLiveId) {
+    if (this.choNoiLai?.phienId !== phienId) throw new LoiNghiepVu('HET_HAN_NOI_LAI', 'Đã quá 10 phút, hoặc phiên này không chờ nối lại.', 409);
+    const fb = this.layKetNoi(live.layPhien(phienId));
+    const l = (await fb.timLiveDangPhat()).find((x) => x.id === fbLiveId);
+    if (!l) throw new LoiNghiepVu('KHONG_TIM_THAY', 'Live này không còn phát trên Page.', 404);
+    const p = live.noiLaiPhien(phienId, l.id, { videoId: l.video_id, link: l.fb_link });
+    this.choNoiLai = null;
+    this.hoiNoiLai = null;
+    console.log(`  [phòng live] nối live mới ${l.id} vào phiên ${phienId}`);
+    this.phat('live.hoi_noi_lai', { phien_id: phienId, live: null });
+    this.moLuong(p, fb);
+    this.phat('live.bat_dau', { phien_id: p.id, noi_lai: true });
+    return p;
   }
 
   /** Page có từ 2 live: chỉ báo khi danh sách đổi, để màn hình không vẽ lại mỗi giây. */
@@ -113,6 +212,25 @@ class PhongLive {
     return live.layPhien(phienId);
   }
 
+  /** HT2 (R5): giữ phiên cho nút Lên sóng — quet() không tự gắn trong lúc OBS đã phát cảnh Sắp bắt đầu và đang đếm ngược. */
+  giuChoLenSong(phienId) { this.giuGan = phienId ? { phienId } : null; }
+
+  /**
+   * HT2 F-155 (R5): gắn phiên với buổi live MOZA vừa tạo (cách A) hoặc live giả của buổi tập — đi qua đúng gan() sẵn có (mở luồng bình
+   * luận, số xem, tự nhận AI, đọc bù F-132, live.bat_dau, khiGan F-73 / F-97). Gọi khi HẾT đếm ngược. Live cũ khác trên Page không làm
+   * hỏi "chọn live"; 60 giây đầu không báo mất tín hiệu.
+   */
+  ganLiveMoza(phienId, liveFb) {
+    const p = live.layPhien(phienId);
+    if (p.trang_thai !== 'cho_live') throw new LoiNghiepVu('SONG_DANG_PHAT', 'Buổi này đã gắn với một live rồi.', 409);
+    const fb = this.layKetNoi(p);
+    this.giuGan = null;
+    this.nhieuLive = null;
+    this.liveMoza = { phienId, liveId: liveFb.id, luc: Date.now() };
+    this.gan(p, liveFb, fb);
+    return live.layPhien(phienId);
+  }
+
   gan(p, liveFb, fb) {
     const moi = live.ganLive(p.id, liveFb.id, liveFb.page_id || null, { batDau: liveFb.bat_dau, videoId: liveFb.video_id, link: liveFb.fb_link });
     this.moLuong(moi, fb);
@@ -121,27 +239,39 @@ class PhongLive {
   }
 
   moLuong(p, fb) {
-    const tuHoiDinhKy = this.luong?.phienId === p.id && this.luong.cachDoc === 'hoi_dinh_ky';
     this.dongLuong();
     const phienId = p.id;
     const liveId = p.fb_live_video_id;
-    const l = fb.moLuongBinhLuan(liveId, (bl) => this.nhanBinhLuan(phienId, bl), () => {
+    const nhip = () => { if (this.luong?.phienId === phienId) this.luong.nhipLuc = Date.now(); };
+    const l = fb.moLuongBinhLuan(liveId, (bl) => { nhip(); return this.nhanBinhLuan(phienId, bl); }, () => {
       // Luồng trực tiếp hỏng: chuyển sang hỏi định kỳ, không làm gián đoạn buổi live.
       if (this.luong?.phienId === phienId && this.luong.cachDoc === 'truc_tiep') this.hoiDinhKy(p, fb);
-    });
-    this.luong = { phienId, cachDoc: 'truc_tiep', dong: l.dong };
+    }, nhip);
+    // F-132: đồng hồ canh — luồng còn mở mà im quá imLangMs (không bình luận, không ping) → coi như treo.
+    const canh = setInterval(() => {
+      const x = this.luong;
+      if (x?.phienId !== phienId || x.cachDoc !== 'truc_tiep' || Date.now() - x.nhipLuc < this.imLangMs) return;
+      console.warn(`  [phòng live] luồng bình luận im ${Math.round(this.imLangMs / 1000)} giây — chuyển sang hỏi định kỳ`);
+      this.hoiDinhKy(p, fb, 'im_lang');
+    }, Math.max(200, Math.min(5000, Math.floor(this.imLangMs / 6))));
+    canh.unref?.();
+    this.luong = { phienId, cachDoc: 'truc_tiep', nhipLuc: Date.now(), dong: () => { clearInterval(canh); l.dong(); } };
     this.baoCachDoc(phienId);
     this.hoiNguoiXem(phienId, liveId, fb);
     this.henTuNhanAi(phienId);
-    // Vừa từ hỏi định kỳ quay lại luồng trực tiếp: đọc bù khoảng giữa lần hỏi cuối và lúc mở luồng.
-    if (tuHoiDinhKy) {
-      fb.docBinhLuan(liveId, this.binhLuanCuoiLuc)
-        .then(async (ds) => { for (const bl of ds) await this.nhanBinhLuan(phienId, bl); })
-        .catch((e) => console.error('  [phòng live] đọc bù bình luận lỗi: ' + e.message));
-    }
+    // F-132: mở luồng nào cũng đọc bù một lần từ bình luận cuối đã lưu — bình luận lúc luồng hỏng, lúc phần mềm tắt.
+    this.docBu(phienId, liveId, fb);
   }
 
-  hoiDinhKy(p, fb) {
+  docBu(phienId, liveId, fb) {
+    let moc = null;
+    try { moc = live.lucBinhLuanCuoi(phienId); } catch { return null; }
+    return fb.docBinhLuan(liveId, moc)
+      .then(async (ds) => { for (const bl of ds) await this.nhanBinhLuan(phienId, bl); })
+      .catch((e) => console.error('  [phòng live] đọc bù bình luận lỗi: ' + e.message));
+  }
+
+  hoiDinhKy(p, fb, lyDo = 'hong') {
     this.dongLuong();
     const phienId = p.id;
     let dung = false;
@@ -149,7 +279,7 @@ class PhongLive {
     const hoi = async () => {
       if (dung) return;
       try {
-        const ds = await fb.docBinhLuan(p.fb_live_video_id, this.binhLuanCuoiLuc);
+        const ds = await fb.docBinhLuan(p.fb_live_video_id, live.lucBinhLuanCuoi(phienId));
         for (const bl of ds) await this.nhanBinhLuan(phienId, bl);
       } catch (e) {
         console.error('  [phòng live] hỏi bình luận định kỳ lỗi: ' + e.message);
@@ -159,6 +289,7 @@ class PhongLive {
     this.luong = {
       phienId,
       cachDoc: 'hoi_dinh_ky',
+      lyDo,
       thuLaiLuc: Date.now() + this.thuLaiLuongMs,
       dong: () => { dung = true; clearTimeout(hen); },
     };
@@ -167,7 +298,7 @@ class PhongLive {
   }
 
   baoCachDoc(phienId) {
-    this.phat('live.luong_binh_luan', { phien_id: phienId, cach_doc: this.luong?.cachDoc ?? null });
+    this.phat('live.luong_binh_luan', { phien_id: phienId, cach_doc: this.luong?.cachDoc ?? null, ly_do: this.luong?.lyDo ?? null });
   }
 
   /** Cách đang đọc bình luận của phiên: 'truc_tiep' | 'hoi_dinh_ky' | null. */
@@ -210,7 +341,6 @@ class PhongLive {
   }
 
   async nhanBinhLuan(phienId, bl) {
-    if (!this.binhLuanCuoiLuc || bl.luc > this.binhLuanCuoiLuc) this.binhLuanCuoiLuc = bl.luc;
     let r;
     try {
       const p0 = live.layPhien(phienId);
@@ -298,7 +428,7 @@ class PhongLive {
 
   ketThuc(phienId, lyDo) {
     this.dongLuong();
-    this.binhLuanCuoiLuc = null;
+    if (this.matTinHieu?.phienId === phienId) this.matTinHieu = null;
     this.ai?.ketThuc(phienId);
     this.tuNhanAi?.ketThuc(phienId);
     this.khiKetThuc?.(phienId);

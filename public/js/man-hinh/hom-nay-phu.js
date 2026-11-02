@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { h, trangTrong } from '../ui.js';
 import { usdVnd as usd } from '../dinh-dang.js';
 import { chipMau, chipTrangThai } from '../trang-thai.js';
+import { veTheSapToi } from './lich-ngay.js';
 
 /** Thẻ buổi live kế tiếp + Bắt đầu live / Tập trước + một dòng sẵn sàng. */
 export async function veTheLive() {
@@ -11,6 +12,11 @@ export async function veTheLive() {
   let ss = null;
   try { ll = await api.get('/lich-live'); } catch { /* chưa có lịch */ }
   try { ss = await api.get('/live/san-sang'); } catch { /* bỏ qua */ }
+  // TV2: lịch ngày — tới giờ (5 phút trước) thì thẻ Lên sóng một chạm thay thẻ buổi kế.
+  let lng = null;
+  try { lng = await api.get('/lich-ngay/sap-toi'); } catch { /* chưa có lịch ngày */ }
+  if (lng?.the) return veTheSapToi(lng.the);
+  const homNay = (lng?.hom_nay || []).filter((r) => !['huy'].includes(r.trang_thai));
   const ke = ll?.buoi_ke;
   const dongSan = ss
     ? (ss.do.length ? chipMau('bad', `${ss.do.length} việc đỏ trước khi lên sóng`)
@@ -19,6 +25,7 @@ export async function veTheLive() {
   return h('section', { class: 'the-live' },
     h('div', { class: 'grow' },
       h('h2', {}, ke ? `Buổi live ${ke.chu}` : 'Chưa đặt lịch live'),
+      homNay.length ? h('p', { style: 'margin:4px 0 0' }, h('b', {}, 'Lịch hôm nay: '), homNay.map((r) => `${r.gio} ${r.ten_kieu || ''}${['xong', 'bo_lo'].includes(r.trang_thai) ? ` (${r.trang_thai === 'xong' ? 'xong' : 'bỏ lỡ'})` : ''}`).join(' · '), ' ', h('a', { href: '#/live/lich' }, 'Mở lịch')) : '',
       h('p', { class: 'muted', style: 'margin:4px 0 0' }, ke ? 'Bắt đầu lúc nào cũng được — lịch chỉ để Mai báo khách.' : 'Đặt giờ ở Cài đặt để Mai báo khách khi nào shop live.'),
       dongSan && h('div', { style: 'margin-top:8px' }, dongSan)),
     h('div', { class: 'nutbam' },

@@ -116,4 +116,10 @@ function laGoAnh(s) {
   return (bang().go_anh?.cum || []).some((c) => g.includes(` ${c} `));
 }
 
-module.exports = { gon, boDem, laXinDung, laAnTen, laGoAnh, laIb, loaiMuonXem, laHongLive, laHoiLichLive, bang };
+/** F-137 (#156): bình luận chốt có ý lấy THÊM ("thêm 1 cái", "cho bạn 1 cái nữa") — mới được cộng vào món đã có trong đơn. */
+function coYThem(s) {
+  const g = ` ${gon(s)} `;
+  return bang().chot_them.cum.some((c) => g.includes(` ${c} `));
+}
+
+module.exports = { gon, boDem, coYThem, laXinDung, laAnTen, laGoAnh, laIb, loaiMuonXem, laHongLive, laHoiLichLive, bang };

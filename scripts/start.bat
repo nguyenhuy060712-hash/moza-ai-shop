@@ -42,7 +42,10 @@ echo   Dia chi: http://127.0.0.1:5173
 echo   DUNG DONG CUA SO NAY trong luc dang dung phan mem.
 echo.
 
-rem ---- 5. Chay, bi tat ngang thi tu chay lai ----
+rem ---- 5. Tat che do bam-chon cua cua so nay (QuickEdit): lo bam chuot vao cua so khong lam phan mem "do" (F-134) ----
+powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "scripts\tat-quickedit.ps1" >nul 2>nul
+
+rem ---- 6. Chay, bi tat ngang thi tu chay lai ----
 :chay
 node server/index.js
 set "MA=%errorlevel%"

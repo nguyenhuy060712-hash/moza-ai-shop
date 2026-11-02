@@ -307,9 +307,9 @@ const guiMaCk = {
       throw new LoiNghiepVu('DON_CHUA_CHON_CK', `Đơn ${d.ma} đang trả khi nhận hàng (COD). Khách muốn chuyển khoản thì gọi cap_nhat_don thong_tin_giao thanh_toan chuyen_khoan trước, rồi gọi lại công cụ này.`);
     }
     if (!['cho_xac_nhan', 'da_xac_nhan'].includes(d.trang_thai)) throw new LoiNghiepVu('DON_KHONG_SUA_DUOC', `Đơn ${d.ma} đang ${d.ten_trang_thai}: không gửi mã chuyển khoản.`);
-    if (d.da_nhan_tien_luc) throw new LoiNghiepVu('DA_NHAN_TIEN', `Shop đã đánh dấu nhận tiền đơn ${d.ma}: không gửi mã nữa. Chuyển người nếu khách hỏi thêm.`);
+    if (d.tien.da_nhan) throw new LoiNghiepVu('DA_NHAN_TIEN', `Shop đã đánh dấu nhận tiền đơn ${d.ma}${d.tien.thu_ho ? ` (còn thiếu ${hienTien(d.tien.thu_ho)} — người của shop gửi mã phần thiếu)` : ''}: không gửi mã nữa. Chuyển người nếu khách hỏi thêm.`);
     // #73: khách từng hoàn nhiều → không nhận tiền trước khi người gọi xác nhận.
-    const soHoan = d.khach_id ? don.danhSach({ trangThai: 'hoan' }).filter((x) => x.khach_id === d.khach_id).length : 0;
+    const soHoan = don.soHoanCua(d); // F-141: theo khách, nick hoặc số điện thoại
     if (d.trang_thai === 'cho_xac_nhan' && soHoan >= require('../../nghiep-vu/cai-dat').banHang().nguong_hoan) {
       throw new LoiNghiepVu('CAN_GOI_XAC_NHAN', 'Khách từng hoàn nhiều đơn: người của shop gọi xác nhận trước rồi mới gửi mã chuyển khoản. Báo khách nhân viên sẽ gọi, tạo việc gọi xác nhận.');
     }

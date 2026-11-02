@@ -13,8 +13,9 @@ const { LoiNghiepVu } = require('../nghiep-vu/chung');
 const r = express.Router();
 
 function chiTiet(p) {
-  if (!p) return { phien: null };
   const { phongLive, phongAi, chepLoi, mieng, doiAi } = dichVu();
+  if (!p) return { phien: null, hoi_noi_lai: phongLive.hoiNoiLai }; // F-130: buổi vừa tự kết thúc, Page có live mới
+  const mat = phongLive.matTinHieu?.phienId === p.id ? phongLive.matTinHieu : null;
   return {
     phien: p,
     binh_luan: live.binhLuanGanDay(p.id, 50).map((b) => ({ ...b, khach_cu: require('../nghiep-vu/so-lieu-phut').laKhachCu(p.id, b.nguoi_fb_id) })),
@@ -26,6 +27,8 @@ function chiTiet(p) {
     doi_ai: doiAi.trangThai(p.id), // bản 2.9, F-46
     lua_chon_mieng: require('../nghiep-vu/cai-dat').MAC_DINH.mieng.filter((x) => !x.chi_dien_tap || p.dien_tap), // F-105: miệng giả chỉ buổi tập
     nhieu_live: phongLive.nhieuLive?.phienId === p.id ? phongLive.nhieuLive.live : [],
+    mat_tin_hieu: mat ? { tu_luc: new Date(mat.tuLuc).toISOString(), cho_giay: Math.round(phongLive.choMatLiveMs / 1000) } : null, // F-130
+    ly_do_hoi_dinh_ky: phongLive.luong?.phienId === p.id ? phongLive.luong.lyDo ?? null : null, // F-132
   };
 }
 
@@ -88,6 +91,20 @@ r.post('/live/phien/:id/chon-live', async (req, res) => {
   res.json({ phien: await dichVu().phongLive.chonLive(req.params.id, id) });
 });
 
+// F-130: "Nối vào buổi đang dở" — live mới trên Page (trong 10 phút sau khi buổi tự kết thúc) gắn vào phiên cũ.
+r.post('/live/phien/:id/noi-lai', async (req, res) => {
+  const id = String((req.body || {}).fb_live_video_id || '');
+  if (!id) throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', 'Chưa chọn live.');
+  res.json(chiTiet(await dichVu().phongLive.noiLai(req.params.id, id)));
+});
+
+// … "Không, đây là buổi mới": thôi hỏi.
+r.post('/live/phien/:id/bo-noi-lai', (req, res) => {
+  const { phongLive } = dichVu();
+  if (phongLive.choNoiLai?.phienId === req.params.id) phongLive.boNoiLai();
+  res.json({ ok: true });
+});
+
 // Nút "Kiểm tra" trước khi live (F-19): AI dùng nhà nào, nhà nào đang lỗi; Facebook đang là bản nào.
 // Micro và loa kiểm ngay trên trình duyệt. Kiểm khóa từng nhà có sẵn ở POST /keys/test.
 /** Bảng "Sẵn sàng lên sóng" (F-77): dòng đỏ / vàng máy tự kiểm, 3 ô tích theo buổi, chốt test, câu ghim, câu mô tả. */
@@ -109,7 +126,8 @@ r.post('/live/phien/:id/muc-luc', async (req, res) => {
 r.get('/live/san-sang', (req, res) => {
   let dv = null;
   try { dv = dichVu(); } catch { /* chưa mở dịch vụ */ }
-  res.json(require('../san-sang').kiem({ phienId: req.query.phien_id ? String(req.query.phien_id) : null, dv }));
+  res.json(require('../san-sang').kiem({ phienId: req.query.phien_id ? String(req.query.phien_id) : null, dv,
+    cheDo: req.query.che_do ? String(req.query.che_do) : null })); // F-133: ước tính theo chế độ đang chọn
 });
 
 r.post('/live/san-sang/tich', (req, res) => {

@@ -30,7 +30,10 @@ function kiemDoan(doan, db) {
 }
 
 function doc(r) {
-  return { ...r, doan: JSON.parse(r.doan) };
+  // KB1 (R13): dàn ý lúc duyệt lưu dạng chữ JSON — giao diện nhận đối tượng (kịch bản cũ: null).
+  let danY = null;
+  try { danY = r.dan_y ? JSON.parse(r.dan_y) : null; } catch { /* hỏng thì coi như không có */ }
+  return { ...r, doan: JSON.parse(r.doan), dan_y: danY };
 }
 
 /**
@@ -48,6 +51,49 @@ function tachCachNoi(cau = '') {
 }
 
 /**
+ * Dòng hình (F-152, docs/16 4.6 + 4.14 R1–R4): "Hình: bảng size" · "Hình (sau 30 giây): video mặc thử" — lời dặn MÀN HÌNH, không phải lời nói.
+ * Đầu dòng là "Hình" rồi (tùy) ngoặc mốc giờ rồi dấu hai chấm. "Hình như…" (không có dấu hai chấm ngay sau) là lời thường.
+ */
+const DONG_HINH = /^\s*(?:🎬\s*)?h[iì]nh\s*(?:\(([^()\n]{0,30})\))?\s*:\s*(.*)$/iu;
+// TV1 (docs/18 5.9 R5): nâng chung 2 → 4 — kịch bản theo mẫu cần chứng minh nhiều góc; phiên live chỉ chụp {ten, doan} nên không tách theo mẫu được.
+const TOI_DA_HINH = 4;
+/**
+ * Dòng nhịp (TV1, docs/18 4.4 + 5.9 R3/R4): "Nhịp: chung_minh" — nhãn khung mẫu do MÃ in ra, không phải lời nói, không bao giờ đọc lên.
+ * Không có giờ (tránh cacSo báo số lạ). Mã: moc, hom_nay_co_gi, gioi_thieu, chung_minh, hop_voi_toi, go_ban_khoan, cach_dat, chot,
+ * nhac_nguoi_moi, tuong_tac, cam_on_hen.
+ */
+const DONG_NHIP = /^\s*nh[iị]p\s*:\s*([a-z_]+)\s*$/iu;
+
+const laDongHinh = (dong) => DONG_HINH.test(String(dong ?? ''));
+/** Dòng máy (Hình / Nhịp): lời dặn cho máy — một chỗ gốc cho mọi bộ lọc lời nói (5.9 R4). */
+const laDongMay = (dong) => DONG_HINH.test(String(dong ?? '')) || DONG_NHIP.test(String(dong ?? ''));
+
+/**
+ * Tách dòng hình khỏi lời nhắc. Lời nhắc sạch dùng ở mọi chỗ hiện chữ thô; các hàm đọc lời (tachLoiNhac, doi-ai.tachThoai)
+ * tự bỏ dòng hình nên mọi nơi gọi đều sạch (R1).
+ * @returns {{hinh:{sau_giay:number, cau:string, goc:string}[], nhip:string[], thua:string[], loi_nhac_sach:string}}  thua: dòng hình quá
+ *   giới hạn / không có nội dung; nhip: mã nhịp theo thứ tự (TV1) — lời nhắc sạch bỏ cả dòng nhịp
+ */
+function tachHinh(loiNhac = '') {
+  const hinh = [];
+  const nhip = [];
+  const thua = [];
+  const sach = [];
+  for (const dong of String(loiNhac ?? '').split('\n')) {
+    const n = DONG_NHIP.exec(dong);
+    if (n) { nhip.push(n[1].toLowerCase()); continue; }
+    const m = DONG_HINH.exec(dong);
+    if (!m) { sach.push(dong); continue; }
+    const cau = m[2].trim();
+    // "(sau 30 giây)" cắt TRƯỚC khi hiểu lệnh — không thì "30" thành món số 30 (R4).
+    const moc = /sau\s*(\d{1,3})\s*(?:giây|giay|s)?/iu.exec(m[1] || '');
+    if (!cau || hinh.length >= TOI_DA_HINH) { thua.push(dong.trim()); continue; }
+    hinh.push({ sau_giay: moc ? Math.min(600, Number(moc[1])) : 0, cau, goc: dong.trim() });
+  }
+  return { hinh, nhip, thua, loi_nhac_sach: sach.join('\n').replace(/\n{3,}/g, '\n\n').trim() };
+}
+
+/**
  * Tách lời nhắc thành phần người dẫn nói và phần Mai nói (bản 2.5): dòng bắt đầu bằng "Mai:" là câu Mai nói,
  * các dòng sau nó cũng của Mai cho tới dòng "Người dẫn:". Phần còn lại cho người dẫn (bỏ nhãn "Người dẫn:").
  * Lời nhắc không có nhãn thì toàn bộ là của người dẫn — kịch bản cũ vẫn hiện như trước.
@@ -57,6 +103,7 @@ function tachLoiNhac(loiNhac = '') {
   const phan = { nguoi_dan: [], mai: [] };
   let dang = 'nguoi_dan';
   for (const dong of String(loiNhac ?? '').split('\n')) {
+    if (laDongMay(dong)) continue; // F-152 R1 + TV1 R4: dòng Hình / Nhịp không bao giờ thành lời người dẫn / Mai
     const m = /^\s*(người dẫn|nguoi dan|mai)\s*:\s*(.*)$/iu.exec(dong);
     if (m) {
       dang = /^mai$/iu.test(m[1].trim()) ? 'mai' : 'nguoi_dan';
@@ -87,16 +134,20 @@ function kemSanPham(kb) {
   };
 }
 
+/** Tạo kịch bản trong một giao dịch đang mở (KB1 R2: Duyệt nháp gộp nhiều việc vào một giao dịch — BEGIN lồng sẽ lỗi). */
+function taoKichBanTrong(db, duLieu = {}) {
+  const ten = kiemChu(duLieu.ten, { ten: 'Tên kịch bản', batBuoc: true, toiDa: 100, motDong: true });
+  const doan = kiemDoan(duLieu.doan, db);
+  const luc = gio();
+  const danY = duLieu.dan_y ? JSON.stringify(duLieu.dan_y) : null;
+  const kb = { id: taoId('kb'), ten, doan, dan_y: duLieu.dan_y || null, tao_luc: luc, sua_luc: luc };
+  db.prepare('INSERT INTO kich_ban (id, ten, doan, dan_y, tao_luc, sua_luc) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(kb.id, kb.ten, JSON.stringify(kb.doan), danY, luc, luc);
+  return kemSanPham(kb);
+}
+
 function taoKichBan(duLieu = {}) {
-  return giaoDich((db) => {
-    const ten = kiemChu(duLieu.ten, { ten: 'Tên kịch bản', batBuoc: true, toiDa: 100, motDong: true });
-    const doan = kiemDoan(duLieu.doan, db);
-    const luc = gio();
-    const kb = { id: taoId('kb'), ten, doan, tao_luc: luc, sua_luc: luc };
-    db.prepare('INSERT INTO kich_ban (id, ten, doan, tao_luc, sua_luc) VALUES (?, ?, ?, ?, ?)')
-      .run(kb.id, kb.ten, JSON.stringify(kb.doan), luc, luc);
-    return kemSanPham(kb);
-  });
+  return giaoDich((db) => taoKichBanTrong(db, duLieu));
 }
 
 function layKichBan(id) {
@@ -105,19 +156,33 @@ function layKichBan(id) {
   return kemSanPham(doc(r));
 }
 
+/** Sửa kịch bản trong một giao dịch đang mở (KB1 R2). `dan_y` không truyền thì giữ dàn ý cũ. */
+function suaKichBanTrong(db, id, duLieu = {}) {
+  const cu = layKichBan(id);
+  const ten = kiemChu(duLieu.ten ?? cu.ten, { ten: 'Tên kịch bản', batBuoc: true, toiDa: 100, motDong: true });
+  const doan = kiemDoan(duLieu.doan ?? cu.doan, db);
+  const danY = duLieu.dan_y !== undefined ? duLieu.dan_y : cu.dan_y;
+  const luc = gio();
+  db.prepare('UPDATE kich_ban SET ten = ?, doan = ?, dan_y = ?, sua_luc = ? WHERE id = ?')
+    .run(ten, JSON.stringify(doan), danY ? JSON.stringify(danY) : null, luc, id);
+  return kemSanPham({ ...cu, ten, doan, dan_y: danY || null, sua_luc: luc });
+}
+
 function suaKichBan(id, duLieu = {}) {
-  return giaoDich((db) => {
-    const cu = layKichBan(id);
-    const ten = kiemChu(duLieu.ten ?? cu.ten, { ten: 'Tên kịch bản', batBuoc: true, toiDa: 100, motDong: true });
-    const doan = kiemDoan(duLieu.doan ?? cu.doan, db);
-    const luc = gio();
-    db.prepare('UPDATE kich_ban SET ten = ?, doan = ?, sua_luc = ? WHERE id = ?').run(ten, JSON.stringify(doan), luc, id);
-    return kemSanPham({ ...cu, ten, doan, sua_luc: luc });
-  });
+  return giaoDich((db) => suaKichBanTrong(db, id, duLieu));
 }
 
 function danhSachKichBan() {
   return csdl().prepare('SELECT * FROM kich_ban ORDER BY sua_luc DESC').all().map((r) => kemSanPham(doc(r)));
+}
+
+/**
+ * Kịch bản do "Tạo nhanh" làm ra (khung trống, không AI): tên "Live ngày dd/mm", mọi đoạn sản phẩm chưa có lời nhắc.
+ * KB1 (Q5): Phòng diễn tập dùng lại bản này thay vì tạo thêm mỗi lần thiếu kịch bản.
+ */
+function laTaoNhanh(kb) {
+  return /^Live ngày \d{2}\/\d{2}$/.test(kb?.ten || '') && (kb.doan || []).some((d) => d.san_pham_id)
+    && kb.doan.every((d) => !d.san_pham_id || !String(d.loi_nhac || '').trim());
 }
 
 /** Tạo nhanh (F-37): Mở đầu + mỗi sản phẩm Đang bán một đoạn + Kết thúc. */
@@ -139,4 +204,4 @@ function taoNhanh() {
   });
 }
 
-module.exports = { taoKichBan, layKichBan, suaKichBan, danhSachKichBan, taoNhanh, kemSanPham, tachLoiNhac, tachCachNoi };
+module.exports = { taoKichBan, taoKichBanTrong, layKichBan, suaKichBan, suaKichBanTrong, laTaoNhanh, danhSachKichBan, taoNhanh, kemSanPham, tachLoiNhac, tachCachNoi, tachHinh, laDongHinh, laDongMay, DONG_HINH, DONG_NHIP, TOI_DA_HINH };

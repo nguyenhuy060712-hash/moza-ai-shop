@@ -202,7 +202,11 @@ test('sản phẩm, phân loại, bảng size, kho (F-51, F-52)', async (t) => {
     db.prepare(`INSERT INTO don_dong (id, don_id, phan_loai_id, san_pham_id, san_pham_phien_ban, so_luong, don_gia, ten_chup)
                 VALUES ('dd_thugiu000001', 'dh_thugiu000001', ?, ?, ?, 2, 289000, 'Áo 12 · Đen / M')`).run(mau.pl('Đen', 'M').id, id, xn.phien_ban);
     assert.match(sp.theChoAi(xn), /^- Còn bán được Đen\/M: 3$/m);
-    assert.throws(() => kho.dieuChinh([{ phan_loai_id: mau.pl('Đen', 'M').id, ton: 1 }]), /đang giữ 2/, 'tồn không thể nhỏ hơn số đang giữ');
+    // F-138 (VH3): kiểm kê ghi được tồn thấp hơn số đang giữ → còn bán 0, báo thiếu cho đơn đang giữ (không còn chặn).
+    kho.dieuChinh([{ phan_loai_id: mau.pl('Đen', 'M').id, ton: 1 }]);
+    assert.match(sp.theChoAi(xn), /^- Còn bán được Đen\/M: 0$/m);
+    assert.deepEqual(kho.thieuChoDonGiu().map((x) => [x.thieu, x.don.map((d) => d.ma)]), [[1, ['DH-9001']]]);
+    kho.dieuChinh([{ phan_loai_id: mau.pl('Đen', 'M').id, ton: 5 }]);
     db.prepare("UPDATE don SET trang_thai = 'da_huy' WHERE id = 'dh_thugiu000001'").run();
     assert.match(sp.theChoAi(xn), /^- Còn bán được Đen\/M: 5$/m, 'đơn hủy thì trả hàng');
   });

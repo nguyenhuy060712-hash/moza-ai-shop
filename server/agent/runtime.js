@@ -114,11 +114,17 @@ function lyDoNangTuDong(agent) {
  * @param {object} [o.thayModel]        { nha, model, muc_suy_nghi, nha_du_phong, model_du_phong } dùng thay cấu hình Agent cho lần chạy
  *   này (Phòng diễn tập dùng model rẻ, #88); khi có thì không nâng lên model đắt
  * @param {string} [o.luuDem]           BH11 (F-115, T8): giữ lưu đệm phần đầu yêu cầu lâu hơn ('12h' — chỉ OpenAI Responses dùng)
+ * @param {string} [o.khoaDem]          KB1 (R4): khóa lưu đệm cho các lượt cùng một việc dài (OpenAI `prompt_cache_key`)
+ * @param {boolean} [o.diemDem]        Đặt điểm ngắt đệm sau từng khối của `phan` (OpenAI `prompt_cache_breakpoint`, tra 01/11/2026):
+ *   phần chung giữa các lần gọi (thẻ món + luật) đọc lại được dù khối sau khác nhau. Nhà khác bỏ qua (vẫn dùng `heThong`).
+ * @param {number} [o.toiDaToken]      TV1 (Y3): trần chữ trả về riêng lần chạy này (viết theo mẫu dài — 16k)
+ * @param {(chu:string)=>void} [o.khiCoChu]  KB1 (C4): nhận chữ đang viết dần (stream — chỉ OpenAI; nhà khác bỏ qua)
  */
 async function chayAgent({
   agentId, kichHoat, tinDau, phan = [], mucLuc = {}, luocDo = null, kiemPhieuThem = null,
   lienKet = {}, nguCanhCongCu = {}, lyDoNang = null, gioiHan = null, nhaCungCap = NHA_MAC_DINH,
   anCongCu = [], nguonDaDua = {}, tinHieu = null, anh = null, boQuaKhanCap = false, thayModel = null, luuDem = null,
+  khoaDem = null, khiCoChu = null, toiDaToken = null, diemDem = false,
 }) {
   if (tinHieu?.aborted) return { ok: false, boQua: true, loi: { ma: 'BI_DUNG', thong_diep: 'Đã dừng trước khi chạy.' } };
   // thayModel (#88): model riêng cho lần chạy này (buổi tập dùng model rẻ) — không nâng lên model đắt.
@@ -147,6 +153,7 @@ async function chayAgent({
   const moViec = { runId, agentId, mucLuc, phanMucLuc: [] };
   await chayCua('khi_mo_viec', moViec);
   const heThong = [vt.noi_dung, ...moViec.phanMucLuc, ...phan].filter(Boolean).join('\n\n');
+  const heThongKhoi = diemDem ? { dau: [vt.noi_dung, ...moViec.phanMucLuc].filter(Boolean).join('\n\n'), khoi: phan.filter(Boolean) } : null;
 
   const congCu = agent.cong_cu.filter((t) => !anCongCu.includes(t)).map(layCongCu).filter(Boolean)
     .map((c) => ({ ten: c.ten, moTa: c.moTa, thamSo: c.thamSo }));
@@ -159,6 +166,8 @@ async function chayAgent({
   let lamLaiPhieu = 0;
   let tokenVao = 0;
   let tokenRa = 0;
+  let tokenDem = 0;
+  let tokenGhiDem = 0;
   let tien = 0;
   let ketQua = null;
   let loi = null;
@@ -189,7 +198,10 @@ async function chayAgent({
       let r;
       try {
         r = await choHoacHuy(nhaCungCap[cfg.nha].goi({
-          model: cfg.model, mucSuyNghi: cfg.muc, heThong, lichSu, congCu, luocDo, tinHieu: dieuKhien.signal, luuDem,
+          model: cfg.model, mucSuyNghi: cfg.muc, heThong, lichSu, congCu, luocDo, tinHieu: dieuKhien.signal, luuDem, khoaDem,
+          ...(toiDaToken ? { toiDaToken } : {}),
+          ...(heThongKhoi ? { heThongKhoi } : {}),
+          ...(khiCoChu ? { khiCoChu: (chu) => khiCoChu(chu, { lan: lamLaiPhieu, nha: cfg.nha }) } : {}),
         }), dieuKhien.signal, cfg.nha);
       } catch (e) {
         // Người dùng bấm dừng: không phải lỗi của nhà cung cấp, không tính vào lỗi liên tiếp.
@@ -211,7 +223,9 @@ async function chayAgent({
       soBuoc += 1;
       tokenVao += r.tokenVao;
       tokenRa += r.tokenRa;
-      tien += chiPhi.tinhChiPhi(cfg.model, r.tokenVao, r.tokenRa);
+      tokenDem += r.tokenDem || 0;
+      tokenGhiDem += r.tokenGhiDem || 0;
+      tien += chiPhi.tinhChiPhi(cfg.model, r.tokenVao, r.tokenRa, { dem: r.tokenDem, ghiDem: r.tokenGhiDem, ttl: luuDem });
 
       if (r.goiCongCu.length) {
         lichSu.push({ vai: 'ai', nha: cfg.nha, goc: r.goc, goiCongCu: r.goiCongCu, chu: r.chu });
@@ -260,7 +274,7 @@ async function chayAgent({
   }
 
   nhatKy.xongRun(runId, {
-    nha: daDung?.nha, model: daDung?.model, mucSuyNghi: daDung?.muc, lyDoNang: lyDo, tokenVao, tokenRa, chiPhi: tien, soBuoc,
+    nha: daDung?.nha, model: daDung?.model, mucSuyNghi: daDung?.muc, lyDoNang: lyDo, tokenVao, tokenRa, tokenDem, tokenGhiDem, chiPhi: tien, soBuoc,
     ketQua, loi, soTayPhienBan: nguon.so_tay, skillPhienBan: nguon.skill,
     // Nơi gọi không nói sản phẩm nào thì ghi sản phẩm đầu tiên AI đã mở (A.9: sản phẩm + bản sửa).
     ...(lienKet.sanPhamId ? {} : Object.entries(nguon.san_pham).slice(0, 1).map(([sanPhamId, pb]) => ({ sanPhamId, sanPhamPhienBan: pb }))[0]),
@@ -269,7 +283,7 @@ async function chayAgent({
   chiPhi.baoVuotTran(phat, canhBao);
   phat('agent.run', { run_id: runId, agent_id: agentId, ok: !loi });
 
-  return { ok: !loi, runId, ketQua, loi, nha: daDung?.nha, model: daDung?.model, soBuoc, chiPhi: tien, lyDoNang: lyDo, nguon };
+  return { ok: !loi, runId, ketQua, loi, nha: daDung?.nha, model: daDung?.model, soBuoc, chiPhi: tien, lyDoNang: lyDo, nguon, tokenVao, tokenRa, tokenDem, tokenGhiDem };
 }
 
 /** Tình trạng nhà chính của từng Agent (nút "Kiểm tra" trước khi live): lỗi liên tiếp, đang đi thẳng nhà dự phòng. */

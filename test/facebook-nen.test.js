@@ -58,8 +58,11 @@ test('đổi lỗi Graph, quyền cần có, trường webhook (F-67, L10, L11)'
   assert.equal(doiLoi({ code: 10, message: 'x' }).ma, 'FB_THIEU_QUYEN');
   assert.equal(doiLoi({ code: 100, error_subcode: 2534025 }).ma, 'FB_KHONG_NHAN_RIENG_DUOC');
   assert.equal(doiLoi({ code: 551 }).ma, 'FB_NGUOI_KHONG_NHAN_DUOC');
-  const { QUYEN_CAN, TRUONG } = require('../server/facebook/ket-noi');
+  const { QUYEN_CAN, QUYEN_TUY_CHON, TRUONG } = require('../server/facebook/ket-noi');
   assert.ok(QUYEN_CAN.includes('page_utility_messaging'));
+  // HT2 (Y5): quyền Lên sóng một nút là TÙY CHỌN — thiếu không làm Page đỏ.
+  assert.deepEqual(QUYEN_TUY_CHON, ['pages_manage_posts']);
+  assert.ok(!QUYEN_CAN.includes('pages_manage_posts'));
   assert.ok(TRUONG.includes('messaging_referrals'));
   const fs = require('node:fs');
   for (const f of ['server/facebook/that.js', 'server/api/ket-noi.js', 'public/js/man-hinh/cai-dat-facebook.js']) {

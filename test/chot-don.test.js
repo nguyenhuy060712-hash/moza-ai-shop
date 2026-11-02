@@ -85,8 +85,8 @@ test('chốt đơn từ bình luận live (Luồng 3)', async (t) => {
     assert.equal(donLan.dien_tap, true, 'phiên diễn tập → đơn diễn tập (không vào báo cáo)');
     assert.deepEqual(donLan.dong.map((x) => [x.phan_loai_id, x.so_luong, x.don_gia]), [[mau12.pl('Đen', 'M').id, 1, 289000]]);
     assert.equal(donLan.tong_hang, 289000);
-    const gioGiu = (new Date(donLan.giu_den) - Date.now()) / 3600e3;
-    assert.ok(gioGiu > 11.9 && gioGiu <= 12, 'đang live, khách chưa bấm: tạm giữ 12 giờ, hết live rút về hết live + 2 giờ (#98)');
+    const phutGiu = (new Date(donLan.giu_den) - Date.now()) / 60e3;
+    assert.ok(phutGiu > 29.5 && phutGiu <= 30, 'đang live, khách chưa bấm: giữ 30 phút rồi nhả (#157); hết live → hết live + 2 giờ (#98)');
     assert.equal(conBan(mau12, 'Đen', 'M'), 4, 'còn bán được giảm 1 (tồn chưa trừ tới khi gửi)');
     assert.equal(kho.conHang(mau12.san_pham.id).find((x) => x.gt1 === 'Đen' && x.gt2 === 'M').ton, 5);
     assert.ok(bl.nhan.includes('chot'));
@@ -102,7 +102,7 @@ test('chốt đơn từ bình luận live (Luồng 3)', async (t) => {
     const the = theCua('Nguyễn Thị Lan');
     assert.equal(the.the.kieu, 'anh');
     assert.equal(the.the.tieu_de, 'Áo 12 Đen/M · 289.000đ');
-    assert.match(the.the.phu_de, /^Giữ tới hết live \+ 2 giờ · Tin tự động từ trợ lý AI của shop$/);
+    assert.match(the.the.phu_de, /^Giữ tới \d\d:\d\d(?: \d\d-\d\d)? · Tin tự động từ trợ lý AI của shop$/, 'F-143: giữ 30 phút — ghi giờ cụ thể (qua nửa đêm thì kèm ngày)');
     assert.deepEqual(the.nut.map((n) => n.tieu_de), ['Giữ, lên đơn', 'Đổi', 'Không lấy']);
     assert.ok(the.nhan_rieng, 'gửi bằng nhắn riêng bình luận');
     // Soát chữ khách đọc được — mã ngẫu nhiên trong payload / địa chỉ ảnh đôi khi có dãy 9 chữ số (test chập chờn trước đây).
@@ -218,7 +218,7 @@ test('chốt đơn từ bình luận live (Luồng 3)', async (t) => {
     const truoc = conBan(mau12, 'Đen', 'M');
     const cho = don.danhSach({ trangThai: 'cho_xac_nhan' });
     assert.ok(cho.length >= 3);
-    assert.equal(don.huyQuaGio(new Date(Date.now() + 11 * 3600e3)).length, 0, 'đang live: chưa quá 12 giờ thì giữ');
+    assert.equal(don.huyQuaGio(new Date(Date.now() + 29 * 60e3)).length, 0, 'đang live: chưa quá 30 phút thì giữ (#157)');
     const huy = don.huyQuaGio(new Date(Date.now() + 13 * 3600e3));
     assert.equal(huy.length, cho.length);
     const d = don.layDon('DH-0001');

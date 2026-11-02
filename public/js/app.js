@@ -7,6 +7,7 @@ import { datKetNoi } from './ws.js';
 import { chipMau } from './trang-thai.js';
 import { datTyGia } from './dinh-dang.js';
 import { doiDuongCu } from './duong-cu.js';
+import { trangThaiKhoa, hienManKhoa, ganConDay } from './khoa-mo.js';
 import * as homNay from './man-hinh/hom-nay.js';
 import * as sanPham from './man-hinh/san-pham.js';
 import * as kho from './man-hinh/kho.js';
@@ -207,8 +208,13 @@ function noiWs(lanThu = 0) {
   };
 }
 
-ganNoiVoiMai({ o: $('noiVoiMai'), khung: $('nvmKhung') });
-capNhatTrangThai();
-setInterval(capNhatTrangThai, 30000);
-noiWs();
-napCaiDatGiaoDien().finally(moManHinh);
+// F-136: đang khóa mã PIN thì chỉ hiện màn hình khóa, không tải gì khác.
+trangThaiKhoa().then((k) => {
+  if (k.bat && !k.da_mo) { hienManKhoa(); return; }
+  ganConDay();
+  ganNoiVoiMai({ o: $('noiVoiMai'), khung: $('nvmKhung') });
+  capNhatTrangThai();
+  setInterval(capNhatTrangThai, 30000);
+  noiWs();
+  napCaiDatGiaoDien().finally(moManHinh);
+});

@@ -71,3 +71,28 @@
 .tong-the .muted{font-size:var(--c-nho)}
 .tong-the.dang{border-color:var(--clay);background:var(--clay-bg)}
 .tong-giong textarea{width:100%}
+/* TV1 Thư viện mẫu kịch bản */
+.tvm-hop{width:min(980px,100%);max-height:90vh;overflow:auto}
+.tvm-luoi{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--k3)}
+.tvm-the{border:1px solid var(--line);border-radius:var(--bo-lon);padding:var(--k4);display:flex;flex-direction:column;gap:var(--k2);background:var(--panel2)}
+.tvm-the.tat{opacity:.55}
+.tvm-the .dong1{display:flex;gap:var(--k2);align-items:center;flex-wrap:wrap}
+.tvm-the p{margin:0}
+.tvm-ly-do{color:var(--green);font-size:var(--c-nho)}
+.tvm-tom{font-size:var(--c-nho);color:var(--ink2)}
+.tvm-nhip{margin:0;padding-left:var(--k5);display:flex;flex-direction:column;gap:var(--k2);font-size:var(--c-nho)}
+.tvm-nhip .chip{margin-left:var(--k1)}
+.tvm-loc{gap:var(--k2);flex-wrap:wrap}
+/* TV2 Lịch live hôm nay */
+.lng-thanh{gap:var(--k2);flex-wrap:wrap}
+.lng-bang{width:100%;border-collapse:collapse}
+.lng-bang th,.lng-bang td{padding:var(--k2);border-bottom:1px solid var(--line);vertical-align:top;text-align:left}
+.lng-mon{font-size:var(--c-nho);margin-top:var(--k1);max-width:320px}
+.lng-ly-do{font-size:var(--c-nho);max-width:260px}
+.lng-the{border:2px solid var(--clay);margin-bottom:var(--k3)}
+.nd-sk-nhan-hang{display:flex;flex-wrap:wrap;gap:var(--k2);align-items:center}
+.nd-sk-nhip{display:flex;flex-wrap:wrap;gap:var(--k1);align-items:center}
+.nd-sk-nhip .chip{font-size:11px;padding:1px 8px}
+.lng-bang select{max-width:230px}
+.lng-bang td:nth-child(4) select{min-width:170px}
+.lng-bang td:nth-child(2) select{min-width:210px}

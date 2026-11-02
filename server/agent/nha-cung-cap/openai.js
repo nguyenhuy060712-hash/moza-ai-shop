@@ -15,8 +15,15 @@ const OpenAI = OpenAISdk.default || OpenAISdk;
 const TEN = 'openai';
 const MUC = { tat: 'none', thap: 'low', vua: 'medium', cao: 'high' };
 
-function chuyenYeuCau({ model, mucSuyNghi, heThong, lichSu, congCu = [], luocDo = null, toiDaToken = 8192, luuDem = null }) {
+function chuyenYeuCau({ model, mucSuyNghi, heThong, lichSu, congCu = [], luocDo = null, toiDaToken = 8192, luuDem = null, khoaDem = null, heThongKhoi = null }) {
   const input = [];
+  // Điểm ngắt đệm (tra 01/11/2026, developers.openai.com/api/docs/guides/prompt-caching): đệm chỉ đọc lại tại điểm ngắt, `instructions`
+  // không đặt được điểm ngắt → mỗi khối cố định là một `input_text` của tin developer, điểm ngắt ở cuối từng khối. Phần chung (khối đầu)
+  // vẫn đọc lại được khi khối sau (vd. mẫu kịch bản) đổi.
+  if (heThongKhoi?.khoi?.length) {
+    input.push({ role: 'developer', content: heThongKhoi.khoi.map((t) => ({ type: 'input_text', text: t,
+      prompt_cache_breakpoint: { mode: 'explicit', ...(luuDem ? { ttl: luuDem } : {}) } })) });
+  }
   for (const m of lichSu) {
     if (m.vai === 'nguoi' && m.anh?.length) {
       // F-107: ảnh có thể kèm `detail` ('low' cho MOZA nhìn — tài liệu Responses API tra 28/9/2026).
@@ -29,7 +36,7 @@ function chuyenYeuCau({ model, mucSuyNghi, heThong, lichSu, congCu = [], luocDo 
   }
   return {
     model,
-    instructions: heThong,
+    instructions: heThongKhoi?.khoi?.length ? heThongKhoi.dau : heThong,
     input,
     ...(congCu.length ? {
       tools: congCu.map((c) => ({ type: 'function', name: c.ten, description: c.moTa, parameters: c.thamSo, strict: true })),
@@ -39,8 +46,11 @@ function chuyenYeuCau({ model, mucSuyNghi, heThong, lichSu, congCu = [], luocDo 
     store: false,
     include: ['reasoning.encrypted_content'],
     max_output_tokens: toiDaToken,
-    // BH11 (F-115, T8): lời dặn + thẻ món gọi nhiều lần trong buổi — giữ lưu đệm 12 giờ (ghi đệm 2,5 × giá vào, đọc 0,1 ×).
+    // BH11 (F-115, T8): lời dặn + thẻ món gọi nhiều lần trong buổi — giữ lưu đệm 12 giờ. Giá đệm (KB1, R3): ghi đệm 1,25 × giá vào,
+    // đọc đệm 0,1 × (0,05 × với gpt-6.1-sol / terra) — bảng hệ số ở gia-model.json khối "dem".
     ...(luuDem ? { prompt_cache_options: { ttl: luuDem } } : {}),
+    // KB1 (R4): mọi lượt của một cuộc bàn kịch bản cùng một khóa đệm → dễ trúng phần đầu đã lưu.
+    ...(khoaDem ? { prompt_cache_key: khoaDem } : {}),
   };
 }
 
@@ -54,7 +64,31 @@ function docTraLoi(res) {
   const chu = res?.output_text ?? out.filter((o) => o.type === 'message')
     .flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join('');
   const u = res?.usage || {};
-  return { goiCongCu, chu, goc: out, tokenVao: u.input_tokens || 0, tokenRa: u.output_tokens || 0, dungVi: res?.status || null };
+  // KB1 (R3): `input_tokens` đã gồm token đệm; tách riêng để tính đúng giá (đọc đệm rẻ, ghi đệm đắt hơn chút).
+  return { goiCongCu, chu, goc: out, tokenVao: u.input_tokens || 0, tokenRa: u.output_tokens || 0, dungVi: res?.status || null,
+    tokenDem: u.input_tokens_details?.cached_tokens || 0, tokenGhiDem: u.input_tokens_details?.cache_write_tokens || 0 };
+}
+
+/**
+ * KB1 (docs/14 C4, R12): stream — cộng dồn `response.output_text.delta`, gọi `khiCoChu(chuDaCo)` để màn hình hiện tiến độ; phản hồi cuối
+ * lấy ở `response.completed`. `response.failed`, `response.incomplete`, `error` → lỗi lượt (runtime sang nhà dự phòng).
+ */
+async function docStream(luong, khiCoChu) {
+  let chu = '';
+  for await (const ev of luong) {
+    if (ev.type === 'response.output_text.delta') {
+      chu += ev.delta || '';
+      try { khiCoChu(chu); } catch { /* lỗi của nơi nghe không làm hỏng lượt */ }
+    } else if (ev.type === 'response.completed') {
+      return docTraLoi(ev.response);
+    } else if (ev.type === 'response.failed' || ev.type === 'response.incomplete') {
+      const ly = ev.response?.error?.message || ev.response?.incomplete_details?.reason || ev.type;
+      throw new LoiAi(`OpenAI dừng giữa chừng: ${ly}`, { nha: TEN });
+    } else if (ev.type === 'error') {
+      throw new LoiAi(`OpenAI báo lỗi khi đang viết: ${ev.message || ev.code || 'không rõ'}`, { nha: TEN });
+    }
+  }
+  throw new LoiAi('OpenAI ngắt kết nối khi chưa viết xong.', { nha: TEN });
 }
 
 async function goi(o) {
@@ -62,6 +96,9 @@ async function goi(o) {
   if (!k) throw new LoiAi('Chưa có khóa OpenAI. Dán khóa trong Cài đặt → Khóa và kết nối.', { nha: TEN, ma: 'CHUA_CO_KHOA' });
   const client = new OpenAI({ apiKey: k, maxRetries: 0 });
   try {
+    if (typeof o.khiCoChu === 'function') {
+      return await docStream(await client.responses.create({ ...chuyenYeuCau(o), stream: true }, { signal: o.tinHieu }), o.khiCoChu);
+    }
     return docTraLoi(await client.responses.create(chuyenYeuCau(o), { signal: o.tinHieu }));
   } catch (e) {
     throw bocLoi(e, TEN);
@@ -118,4 +155,4 @@ async function quyetDinh(o) {
   }
 }
 
-module.exports = { ten: TEN, MUC, chuyenYeuCau, docTraLoi, goi, chuyenQuyetDinh, docQuyetDinh, quyetDinh, doiCauHoi };
+module.exports = { ten: TEN, MUC, chuyenYeuCau, docTraLoi, docStream, goi, chuyenQuyetDinh, docQuyetDinh, quyetDinh, doiCauHoi };

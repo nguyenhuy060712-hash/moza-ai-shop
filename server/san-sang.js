@@ -105,7 +105,25 @@ function cauMoTa() {
  * @param {Date} [o.bayGio]  test tua ngày (model sắp tắt)
  * @returns {{do:object[], vang:object[], tich:object[], chot_test:object|null, cau_ghim:string, cau_mo_ta:string, san_sang:boolean, phien_id:string|null}}
  */
-function kiem({ phienId = null, dv = null, bayGio = new Date() } = {}) {
+/** F-131: chỗ trống (byte) của ổ chứa thư mục dữ liệu; không đọc được thì null (không báo). */
+function choTrongODia() {
+  try {
+    const { thuMucDuLieu } = require('./db/ket-noi');
+    const f = require('node:fs').statfsSync(thuMucDuLieu());
+    return Number(f.bavail) * Number(f.bsize);
+  } catch { return null; }
+}
+
+const GB = 1024 ** 3;
+
+/** Chế độ đang chọn ở Bắt đầu live (chưa có phiên) → dạng phiên cho ước tính chi phí: "dan" = Mai dẫn chính, "doi" = Đội AI. */
+function phienTheoCheDo(cheDo) {
+  if (cheDo === 'dan') return { che_do_ai: 'noi', mai_dan: true };
+  if (cheDo === 'doi') return { che_do_ai: 'goi_y', doi_ai: true };
+  return { che_do_ai: ['tat', 'goi_y', 'noi'].includes(cheDo) ? cheDo : 'goi_y' };
+}
+
+function kiem({ phienId = null, dv = null, bayGio = new Date(), oDia = choTrongODia(), cheDo = null } = {}) {
   const p = phienKiem(phienId);
   const that = p ? !p.dien_tap : true;
   const doDs = [];
@@ -123,6 +141,9 @@ function kiem({ phienId = null, dv = null, bayGio = new Date() } = {}) {
     const cd = caiDat.doc('fb_chua_duyet', null);
     if (cd?.luc && Date.now() - new Date(cd.luc).getTime() < 7 * 86400e3) doDs.push({ ma: 'fb_chua_duyet', chu: 'Ứng dụng Meta chưa được duyệt quyền nhắn tin: chỉ người có vai trò trong ứng dụng nhận được tin. Xem danh sách việc của chủ shop.' });
   }
+  // F-131: ổ chứa data/ đầy thì không ghi được đơn.
+  if (oDia != null && oDia < 0.5 * GB) doDs.push({ ma: 'o_dia', chu: `Ổ đĩa chứa dữ liệu MOZA chỉ còn ${Math.round(oDia / 1024 ** 2)} MB trống: có thể không ghi được đơn. Xóa bớt tệp (Thùng rác, thư mục Tải về) trước khi live.` });
+  else if (oDia != null && oDia < 2 * GB) vang.push({ ma: 'o_dia', chu: `Ổ đĩa chứa dữ liệu MOZA còn ${(oDia / GB).toFixed(1)} GB trống: nên dọn bớt trước buổi dài.` });
   // Model sắp tắt (F-111): đã tắt → đỏ; còn ≤ 30 ngày → vàng. Nút "Đổi model" mở Agent & Skill (Agent) hoặc Cài đặt.
   for (const x of chiPhi.modelSapTat(bayGio)) {
     const ngay = x.tat_ngay.split('-').reverse().join('/');
@@ -147,8 +168,12 @@ function kiem({ phienId = null, dv = null, bayGio = new Date() } = {}) {
   if (dung?.bat) vang.push({ ma: 'dung_ai', chu: 'AI đang tạm dừng (chạm trần chi phí) — chốt đơn bằng mã vẫn chạy. Bấm "Chạy AI tiếp" ở dải đỏ trên cùng.' });
   else if (cp?.muc === 'vang') vang.push({ ma: 'chi_phi', chu: `Chi phí AI đã tới ${Math.round(cp.ty_le * 100)}% mức trần: chạm trần thì AI tạm dừng. Nâng trần ở Cài đặt → Trợ lý AI → Vận hành nếu cần.` });
   const bh = caiDat.banHang();
-  if (require('./nghiep-vu/don').phiShipTheoCaiDat(0).chua_dat) vang.push({ ma: 'phi_ship', chu: 'Chưa đặt phí ship: AI sẽ nói "shop báo phí ship sau". Điền ở Cài đặt → Bán hàng.' });
-  if (!bh.phu_trach) vang.push({ ma: 'phu_trach', chu: 'Chưa điền "Người phụ trách buổi live": nhãn trên Thanh chữ chỉ ghi "Trợ lý AI của shop". Điền ở Cài đặt → Bán hàng.' });
+  // F-142 (B10): phí ship trống → đơn tính ship 0đ. Live thật: ĐỎ và chặn lên sóng (chan); buổi tập vẫn vàng.
+  if (require('./nghiep-vu/don').phiShipTheoCaiDat(0).chua_dat) {
+    if (that) doDs.push({ ma: 'phi_ship', chan: true, chu: 'Chưa đặt phí ship: mọi đơn sẽ tính ship 0đ. Điền phí ship ở Cài đặt → Bán hàng rồi mới lên sóng thật (buổi tập vẫn chạy được).' });
+    else vang.push({ ma: 'phi_ship', chu: 'Chưa đặt phí ship: đơn buổi tập tính ship 0đ. Điền ở Cài đặt → Bán hàng trước buổi thật.' });
+  }
+  if (!bh.phu_trach) vang.push({ ma: 'phu_trach', chu: 'Chưa điền "Người phụ trách buổi live": nhãn AI trên hình chỉ ghi được "Trợ lý AI của shop" (người phụ trách để trống). Điền ở Cài đặt → Bán hàng.' });
   const mon = monCuaPhien(p);
   const nhom = { het: [], anh: [], ngung: [], size: [] };
   for (const s of mon) {
@@ -176,8 +201,9 @@ function kiem({ phienId = null, dv = null, bayGio = new Date() } = {}) {
     chot_test: t.chot_test || null,
     cau_ghim: cauGhim(p),
     cau_mo_ta: cauMoTa(),
+    uoc_chi_phi: chiPhi.uocTinhGio(cheDo ? phienTheoCheDo(cheDo) : p, bayGio), // F-133: chỉ hiển thị, không đổi trần
     san_sang: !doDs.length && !vang.length,
   };
 }
 
-module.exports = { kiem, datTich, ghiChotTest, docTich, cauGhim, cauMoTa, ghiBusinessAi, TICH };
+module.exports = { kiem, choTrongODia, datTich, ghiChotTest, docTich, cauGhim, cauMoTa, ghiBusinessAi, TICH };

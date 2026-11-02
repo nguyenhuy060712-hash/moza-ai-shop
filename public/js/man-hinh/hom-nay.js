@@ -68,6 +68,10 @@ export async function ve(khung) {
     const lan = t.sao_luu.cuoi ? `Đã ${t.sao_luu.soNgay} ngày chưa sao lưu (lần gần nhất ${gioPhut(t.sao_luu.cuoi.luc, true)}).` : 'Chưa sao lưu lần nào.';
     viec.push(hangViec('Sao lưu', 'warn', lan, nut));
   }
+  // F-135: chép bản sao lưu ra Google Drive / USB lỗi → vàng; chưa chọn nơi chép thêm → nhắc nhẹ.
+  if (t.sao_luu.loi_chep) viec.push(hangViec('Sao lưu', 'warn', `Chép bản sao lưu ra ${t.sao_luu.chep?.noi || 'thư mục ngoài'} bị lỗi (${gioPhut(t.sao_luu.chep.luc, true)}): ${t.sao_luu.loi_chep}`, lienKet('#/cai-dat/sao-luu', 'Xem Sao lưu')));
+  else if (!t.sao_luu.ngoai) viec.push(hangViec('Sao lưu', 'info', 'Bản sao lưu mới chỉ nằm trên laptop này. Chọn thư mục Google Drive để hỏng máy vẫn còn dữ liệu.', lienKet('#/cai-dat/sao-luu', 'Chọn thư mục')));
+  if (t.pin_bat === false) viec.push(hangViec('Mã PIN', 'info', 'Ai ngồi vào laptop cũng xem được thông tin khách. Bật mã PIN để MOZA tự khóa khi bạn rời máy.', lienKet('#/cai-dat/ma-pin', 'Bật mã PIN')));
   if (!t.ai.du) viec.push(hangViec('Khóa AI', 'warn', `Còn thiếu khóa: ${t.ai.thieu.join(', ')}.`, lienKet('#/cai-dat', 'Nhập khóa')));
   if (!t.san_pham.dang_ban) viec.push(hangViec('Sản phẩm', 'info', 'Chưa có sản phẩm nào Đang bán. AI chỉ được nói về sản phẩm Đang bán.', lienKet('#/san-pham', 'Mở Sản phẩm')));
   // F-95: thông tin shop còn thiếu (8 mục) — đủ thì ẩn. "Điền bằng lời" mở ô Nói với Mai với câu gợi ý.

@@ -57,6 +57,12 @@ function khoiLuong(d) {
   return { g, mac_dinh: macDinh };
 }
 
+/** F-139: ô "Đã nhận tiền" — Có (đủ) / Chưa / Thiếu 200.000đ (nhận một phần). */
+function chuNhanTien(d) {
+  if (!d.tien.da_nhan) return 'Chưa';
+  return d.tien.thu_ho ? `Thiếu ${require('./chung').hienTien(d.tien.thu_ho)}` : 'Có';
+}
+
 /** Các trường của một đơn cho file xuất. */
 function truongCua(d) {
   const kh = require('./khach');
@@ -67,8 +73,8 @@ function truongCua(d) {
     ten_nhan: d.ten_nhan, sdt: kh.hienSdt(d.sdt_nhan), dia_chi: d.dia_chi_nhan, dia_chi_con_lai: dc.con_lai || d.dia_chi_nhan, tinh: dc.tinh, xa: dc.xa,
     ten_hang: d.dong.map((x) => `${x.ten_chup} x${x.so_luong}`).join('; '), so_luong: d.dong.reduce((n, x) => n + x.so_luong, 0),
     khoi_luong_g: kl.g, khoi_luong_mac_dinh: kl.mac_dinh,
-    thu_ho: d.da_nhan_tien_luc ? 0 : d.tong_tien, gia_tri_khai: d.tong_hang, tong_hang: d.tong_hang, phi_ship: d.phi_ship, tong_tien: d.tong_tien,
-    thanh_toan: d.thanh_toan === 'cod' ? 'COD' : 'Chuyển khoản', da_nhan_tien: d.da_nhan_tien_luc ? 'Có' : 'Chưa', ma_van_don: d.ma_van_don,
+    thu_ho: d.tien.thu_ho, gia_tri_khai: d.tong_hang, tong_hang: d.tong_hang, phi_ship: d.phi_ship, tong_tien: d.tong_tien, // F-139: thu hộ = tổng − đã nhận
+    thanh_toan: d.thanh_toan === 'cod' ? 'COD' : 'Chuyển khoản', da_nhan_tien: chuNhanTien(d), ma_van_don: d.ma_van_don,
     can_sua_dia_chi: dc.chac ? '' : 'X', dia_chi_chac: dc.chac, dia_chi_ten_cu: dc.ten_cu,
   };
 }
@@ -83,7 +89,7 @@ function csvChung(ds) {
   for (const d of ds) {
     dong.push([d.ma, new Date(d.tao_luc).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), d.ten_trang_thai, d.ten_nhan,
       kh.hienSdt(d.sdt_nhan), d.dia_chi_nhan, d.dong.map((x) => `${x.ten_chup} x${x.so_luong}`).join('; '), d.tong_hang, d.phi_ship,
-      d.tong_tien, d.thanh_toan === 'cod' ? 'COD' : 'Chuyển khoản', d.da_nhan_tien_luc ? 'Có' : 'Chưa', d.ma_van_don, d.ghi_chu].map(o).join(','));
+      d.tong_tien, d.thanh_toan === 'cod' ? 'COD' : 'Chuyển khoản', chuNhanTien(d), d.ma_van_don, d.ghi_chu].map(o).join(','));
   }
   return `﻿${dong.join('\r\n')}`;
 }

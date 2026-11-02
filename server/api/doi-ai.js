@@ -117,6 +117,25 @@ r.post('/doi-ai/tieng', async (req, res) => {
   res.status(201).json({ phan: kq.phan, bo_cau: kq.bo, cho: kq.cho, dap_an: kq.dapAn, tiet_muc: kq.tietMuc, chi_phi_usd: kq.usd });
 });
 
+// KB1 (R9): ▶ Nghe một đoạn của NHÁP — máy chủ tự lấy đoạn (có san_pham_id → nguồn soát số đúng, tiếng dùng lại được sau duyệt);
+// không nhận chữ tùy ý từ trình duyệt.
+r.post('/doi-ai/tieng-doan', async (req, res) => {
+  const n = require('../nghiep-vu/nhap-kich-ban').layNhap(String(req.body?.nhap_id || ''));
+  const i = n.doan.findIndex((d) => d.ma === req.body?.ma);
+  if (i < 0) throw new LoiNghiepVu('KHONG_TIM_THAY', 'Không tìm thấy đoạn này trong nháp.', 404);
+  const d = n.doan[i];
+  if (!doiAi.tachThoai(d.loi_nhac).luot.length) throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', 'Đoạn này chưa có lượt nói của Đội AI để nghe.');
+  const kq = await phongThu.lamTiengDoan({ doan: { san_pham_id: d.san_pham_id, loi_nhac: d.loi_nhac }, viec: `Đội AI · nghe thử nháp đoạn ${i + 1}/${n.doan.length}` });
+  baoMucTran(kq.canhBao);
+  res.status(201).json({ phan: kq.phan, bo_cau: kq.bo, cho: kq.cho, dap_an: kq.dapAn, tiet_muc: kq.tietMuc, chi_phi_usd: kq.usd });
+});
+
+// Nháp: đoạn nào là thoại Đội AI, đã có tiếng sẵn chưa (không gọi Google).
+r.get('/doi-ai/co-san-nhap', (req, res) => {
+  const n = require('../nghiep-vu/nhap-kich-ban').layNhap(String(req.query.nhap_id || ''));
+  res.json({ co_san: n.doan.map((d) => phongThu.coSan({ san_pham_id: d.san_pham_id, loi_nhac: d.loi_nhac })), la_thoai: n.doan.map((d) => doiAi.laThoaiDoi(d.loi_nhac)) });
+});
+
 r.get('/doi-ai/tieng/:id', (req, res) => {
   const wav = phongThu.docTep(req.params.id);
   if (!wav) throw new LoiNghiepVu('KHONG_TIM_THAY', 'Tệp tiếng này chưa có hoặc đã bị xóa.', 404);

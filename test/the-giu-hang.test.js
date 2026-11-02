@@ -156,7 +156,7 @@ test('ảnh hỏng → thẻ chữ có nút (≤ 640, vẫn tự nhận AI); kh�
   const the = x.theCua('Minh');
   assert.equal(the.the.kieu, 'nut');
   assert.ok(the.the.chu.length <= 640);
-  assert.match(the.the.chu, /Áo 12 Trắng\/M · 159\.000đ\nGiữ tới hết live \+ 2 giờ · Tin tự động từ trợ lý AI/);
+  assert.match(the.the.chu, /Áo 12 Trắng\/M · 159\.000đ\nGiữ tới \d\d:\d\d(?: \d\d-\d\d)? · Tin tự động từ trợ lý AI/, 'F-143: giữ 30 phút — ghi giờ cụ thể (qua nửa đêm thì kèm ngày)');
   assert.equal(the.nut.length, 3);
   x.fb.meta.th.anhUrlChet = false;
   x.fb.meta.th.nhanRiengLive = false;
@@ -168,7 +168,7 @@ test('ảnh hỏng → thẻ chữ có nút (≤ 640, vẫn tự nhận AI); kh�
   assert.match(gom.noi_dung, new RegExp(`m\\.me/page_gia\\?ref=phien_${x.p.id}`));
 });
 
-test('giữ hai mức: đang live chưa bấm → 12 giờ; hết live → hết live + 2 giờ; bấm sau đó → 24 giờ từ lúc bấm (#98)', async (t) => {
+test('giữ hai mức: đang live chưa bấm → 30 phút (#157); hết live → hết live + 2 giờ; bấm sau đó → 24 giờ từ lúc bấm (#98)', async (t) => {
   const x = await dung(t);
   const don = require('../server/nghiep-vu/don');
   await x.binhLuan('Vy', 'chốt 12 đen M');

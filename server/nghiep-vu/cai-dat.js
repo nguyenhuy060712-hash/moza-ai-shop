@@ -55,7 +55,8 @@ const XUNG_HO = ['minh_ban', 'shop_chi', 'em_anh_chi', 'shop_ban'];
 const BAN_HANG_MAC_DINH = { ten_shop: '', sdt_shop: '', dia_chi_shop: '', phi_ship: null, mien_phi_tu: null, gio_giu: 24, nguong_sap_het: 3, nguong_hoan: 2,
   gio_giu_ngan: 2, phu_trach: '', xung_ho: 'minh_ban', ten_chu_tk: '', ngan_hang: '', so_tk: '', hoi_so_do: false, gia_live_bat: false, dung_anh_khach: false,
   gio_nghe_may: '', doi_tra_ngan: '', da_dat: [], nguong_don_lon: 500000, so_ngay_hoi_mac: 4, hang_van_chuyen: 'chung',
-  khi_noi_nham_gia: 'ban_theo_gia_noi' }; // F-106
+  khi_noi_nham_gia: 'ban_theo_gia_noi', // F-106
+  phut_giu_trong_live: 30 }; // F-143 (#157): trong lúc live, người chốt chưa bấm / chưa nhắn → nhả sau chừng này phút
 
 function banHang() {
   return { ...BAN_HANG_MAC_DINH, ...(doc('ban_hang', {}) || {}) };
@@ -86,6 +87,7 @@ function datBanHang(duLieu = {}) {
     nguong_sap_het: co('nguong_sap_het') ? soNguyen(duLieu.nguong_sap_het, 'Ngưỡng sắp hết', 0, 1000) : cu.nguong_sap_het,
     nguong_hoan: co('nguong_hoan') ? soNguyen(duLieu.nguong_hoan, 'Ngưỡng khách từng hoàn', 1, 100) : cu.nguong_hoan,
     gio_giu_ngan: co('gio_giu_ngan') ? soNguyen(duLieu.gio_giu_ngan, 'Giữ ngắn cho người chưa bấm (giờ sau khi hết live)', 1, 24) : cu.gio_giu_ngan,
+    phut_giu_trong_live: co('phut_giu_trong_live') ? soNguyen(duLieu.phut_giu_trong_live, 'Giữ trong lúc live cho người chưa bấm (phút)', 10, 720) : cu.phut_giu_trong_live,
     phu_trach: co('phu_trach') ? kiemChu(duLieu.phu_trach, { ten: 'Người phụ trách buổi live', toiDa: 60, motDong: true }) : cu.phu_trach,
     xung_ho: co('xung_ho') ? kiemXungHo(duLieu.xung_ho) : cu.xung_ho,
     ten_chu_tk: co('ten_chu_tk') ? kiemChu(duLieu.ten_chu_tk, { ten: 'Tên chủ tài khoản nhận tiền', toiDa: 60, motDong: true }).toUpperCase() : cu.ten_chu_tk,
@@ -359,12 +361,19 @@ function ghiSaoLuu(file) {
   return ghi('sao_luu_cuoi', { luc: gio(), file });
 }
 
-/** Nhắc khi quá N ngày chưa sao lưu (F-02). Chưa sao lưu lần nào thì tính từ lúc tạo dữ liệu. */
+/**
+ * Nhắc khi quá N ngày chưa sao lưu (F-02 — từ VH2 sao lưu tự động nên hiếm khi nhắc). Chưa sao lưu lần nào thì tính từ lúc tạo dữ liệu.
+ * F-135: `ngoai` = thư mục chép thêm đã chọn; `loi_chep` = lần chép gần nhất lỗi (vàng ở Hôm nay).
+ */
 function trangThaiSaoLuu(bayGio = new Date()) {
   const cuoi = doc('sao_luu_cuoi');
   const moc = new Date(cuoi?.luc || doc('tao_luc') || bayGio);
   const soNgay = Math.floor((bayGio - moc) / 86400000);
-  return { cuoi, soNgay, canNhac: soNgay >= MAC_DINH.nhac_sao_luu_sau_ngay, sauNgay: MAC_DINH.nhac_sao_luu_sau_ngay };
+  const chep = doc('sao_luu_chep');
+  return {
+    cuoi, soNgay, canNhac: soNgay >= MAC_DINH.nhac_sao_luu_sau_ngay, sauNgay: MAC_DINH.nhac_sao_luu_sau_ngay,
+    ngoai: doc('sao_luu_ngoai')?.thu_muc || null, chep, loi_chep: chep?.loi || null, khoi_phuc_cuoi: doc('khoi_phuc_cuoi'),
+  };
 }
 
 /** Model rẻ dùng riêng trong Phòng diễn tập cho một Agent (#88), hoặc null nếu Agent đó dùng model thường. */

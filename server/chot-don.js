@@ -43,6 +43,7 @@ const NHAC_MO_TIN_MS = 60 * 1000; // hai lượt nhắc mở tin cách nhau ít 
 const CACH_CHOT_MS = 5 * 60 * 1000; // hai lần nhắc cách chốt cách nhau ít nhất 5 phút
 const IB_CACH_MS = 5 * 60 * 1000; // "ib": mỗi người một thẻ mỗi 5 phút
 const NHAN_BU_CACH_MS = 20 * 1000; // F-73: nhắn bù rải 3 tin mỗi phút
+const CHOT_LAP_MS = 5 * 60 * 1000; // F-137 (#156): chốt lại cùng món trong chừng này = sốt ruột gõ lại
 
 /** Tên gọi trên sóng (#72): chữ cuối của tên Facebook ("Nguyễn Thị Lan" → "Lan"). */
 function tenGoi(ten) {
@@ -149,6 +150,8 @@ class ChotDon {
     let donHien = don.donMoTrongPhien(h.nguoi_fb_id, p.id);
     for (const m of r.mon) {
       if (!m.phan_loai) { ketQua.push({ m, loi: { ma: m.thieu.includes('so_khong_co') ? 'KHONG_TIM_THAY' : 'THIEU_PHAN_LOAI', thong_diep: m.ly_do } }); continue; }
+      const lap = donHien ? this.chotLap(donHien, m, bl) : null;
+      if (lap) { ketQua.push({ m, lap }); continue; }
       try {
         // F-93: giá bán lúc bình luận (giá live chỉ khi công tắc bật, món có giá live, bình luận trong giờ live + độ trễ phát).
         const g = require('./nghiep-vu/gia-ban').giaBanLucNay(m.san_pham, m.phan_loai, { phienId: p.id, luc: bl.luc_fb });
@@ -167,6 +170,8 @@ class ChotDon {
       }
     }
     const daGiu = ketQua.filter((x) => x.ok);
+    // F-137: món chốt lặp không cộng — chỉ gắn nhãn "Chốt lặp" (bình luận vẫn gắn vào đơn).
+    if (ketQua.some((x) => x.lap)) live.ganChot(bl.id, { donId: donHien.id, xuLy: 'da_tu_van', nhanThem: 'chot_lap' });
     // F-106: khoảng Mai nói nhầm giá đang mở → áp giá Mai nói ngay sau khi giữ hàng, trước khi nhắn riêng (tin đầu đúng giá).
     if (donHien && daGiu.length && !xemLai) {
       try { if (require('./nghiep-vu/gia-noi-nham').apChoDonMoi(donHien.id, { phienId: p.id }).length) donHien = don.layDon(donHien.id); } catch (e) { console.error(`  [chốt đơn] giá nói nhầm: ${e.message}`); }
@@ -184,7 +189,7 @@ class ChotDon {
       // F-91: nhãn "khách quen · hay mặc M" chỉ cho Màn hình người dẫn (không Thanh chữ, không miệng, không Đội AI).
       this.phat('live.chot', { phien_id: p.id, ten: docTen ? tenGoi(bl.ten) : TEN_AN_DANH, mon, don: { id: donHien.id, ma: donHien.ma }, luc: new Date().toISOString(),
         nhan_khach: h.khach_id ? require('./nghiep-vu/khach').nhanKhach(h.khach_id) : null,
-        nhan_hoan: h.khach_id ? require('./nghiep-vu/khach').nhanHoan(h.khach_id) : null }); // F-118: chỉ người dẫn thấy
+        nhan_hoan: require('./nghiep-vu/khach').nhanHoanTu(don.soHoanCua(donHien)) }); // F-118: chỉ người dẫn thấy; F-141 cả theo số
       this.phat('don.cap_nhat', { don_id: donHien.id });
       // Lên sóng đọc tên món, không đọc "x2" (tiếng đọc máy đọc lạ). Không đọc tên người xin ẩn tên / ẩn danh (F-66, L9).
       if (docTen) this.choDoc.push({ phienId: p.id, ten: tenGoi(bl.ten), mon: daGiu.map((x) => tenMon(x.m.san_pham, x.m.phan_loai)).join(', ') });
@@ -201,6 +206,21 @@ class ChotDon {
       viec.finally(() => this.dangGui.delete(viec));
     }
     return true;
+  }
+
+  /**
+   * F-137 (#156): món này đã có trong đơn đang mở của người đó và câu không có ý thêm → KHÔNG cộng. Ý thêm: từ khóa `chot_them`
+   * ("thêm", "cho bạn"…) hoặc số lượng > 1 ở câu khác câu chốt trước (khách gõ lại y hệt "chốt 12 đen M x2" vẫn là lặp).
+   * @returns {null|{trong_5_phut:boolean, so:number}}  null = cộng như thường
+   */
+  chotLap(d, m, bl) {
+    const so = d.dong.filter((x) => x.phan_loai_id === m.phan_loai.id).reduce((a, x) => a + x.so_luong, 0);
+    if (!so || require('./nghiep-vu/tu-khoa').coYThem(bl.noi_dung)) return null;
+    const truoc = live.chotTruocCuaDon(d.id, bl.id);
+    const gon = (x) => require('./nhan-chot').chuanHoa(x || '').trim();
+    if (m.so_luong > 1 && (!truoc || gon(truoc.noi_dung) !== gon(bl.noi_dung))) return null;
+    const cach = truoc ? new Date(bl.luc_nhan || Date.now()).getTime() - new Date(truoc.luc_nhan).getTime() : Infinity;
+    return { trong_5_phut: cach < CHOT_LAP_MS, so };
   }
 
   /** Mã không chắc (#77): model rẻ đọc hộ với danh sách phân loại; lỗi AI thì giữ kết quả của mã (thẻ hỏi lại). */
@@ -470,6 +490,11 @@ class ChotDon {
     if (ok.length && d) {
       const m = ok.at(-1).m;
       return theGiu.theGiuHang(don.layDon(d.id), { p, pl: m.phan_loai, s: m.san_pham, dienTap });
+    }
+    const lap = ketQua.find((y) => y.lap);
+    if (lap && d) {
+      // F-137: chỉ có món chốt lặp → nhắn đã giữ và cách lấy thêm (không cộng).
+      return { kieu: 'chu', chu: cm.cau(lap.lap.trong_5_phut ? 'chot_lap' : 'chot_lap_hoi', { mon: tenMon(lap.m.san_pham, lap.m.phan_loai), so: lap.lap.so }) };
     }
     const x = ketQua[0];
     const s = x?.m?.san_pham;

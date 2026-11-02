@@ -67,6 +67,7 @@ r.get('/bao-cao/tong-quan', (req, res) => {
     anh_khach_cho_duyet: require('../nghiep-vu/anh-khach').choDuyet().length, // F-104
     ck_cho_doi_chieu: require('../nghiep-vu/don').danhSach({ chuaNhanTien: true, dienTap: false }).filter((x) => x.thanh_toan === 'chuyen_khoan' && ['da_xac_nhan', 'da_gui', 'da_giao'].includes(x.trang_thai)).length,
     sao_luu: caiDat.trangThaiSaoLuu(),
+    pin_bat: require('../khoa-mo').dangBat(), // F-136: gợi ý bật mã PIN
     ai: trangThaiAi(),
     khan_cap: caiDat.khanCap(),
     chi_phi: chiPhi.tongQuan(),

@@ -95,8 +95,8 @@ test('AI soạn kịch bản từ các sản phẩm Đang bán', async (t) => {
     ten: 'Hàng mới tuần này',
     mo_dau: { nguoi_dan: ['Chào cả nhà, hôm nay shop có 2 mẫu', 'Ưng mẫu nào thì bình luận chốt kèm số, màu, size'], mai: 'Dạ em chào cả nhà ạ!', cach_noi: 'hào hứng, rộn ràng' },
     doan: [
-      { so: 15, nguoi_dan: ['Quần jean số 15 giá 350.000đ', 'Ưng thì chốt 15 kèm màu, size nha'], mai: 'Quần này tôn dáng lắm nè.', cach_noi: 'vui, gần gũi' },
-      { so: 12, nguoi_dan: ['Sơ mi linen số 12 giá 289.000đ', 'Giá gốc tận 390.000đ', 'Chốt 12 kèm màu, size'], mai: 'Vải linen mát lắm ạ.', cach_noi: 'chậm lại, rõ ràng' },
+      { so: 15, hinh: [], nguoi_dan: ['Quần jean số 15 giá 350.000đ', 'Ưng thì chốt 15 kèm màu, size nha'], mai: 'Quần này tôn dáng lắm nè.', cach_noi: 'vui, gần gũi' },
+      { so: 12, hinh: [], nguoi_dan: ['Sơ mi linen số 12 giá 289.000đ', 'Giá gốc tận 390.000đ', 'Chốt 12 kèm màu, size'], mai: 'Vải linen mát lắm ạ.', cach_noi: 'chậm lại, rõ ràng' },
     ],
     ket_thuc: { nguoi_dan: ['Ai đã chốt thì mở tin nhắn của shop để xác nhận đơn'], mai: 'Cảm ơn cả nhà!', cach_noi: 'ấm, chậm lại' },
   };
@@ -108,7 +108,7 @@ test('AI soạn kịch bản từ các sản phẩm Đang bán', async (t) => {
     assert.equal(kq.ok, true, JSON.stringify(kq.loi));
     assert.equal(g.yeuCau.length, 2, 'làm lại một lần');
     assert.match(JSON.stringify(g.yeuCau[1].lichSu), /Thiếu đoạn cho sản phẩm số 15/);
-    assert.equal(g.yeuCau[0].model, 'gpt-6-sol');
+    assert.equal(g.yeuCau[0].model, 'gpt-6.1-terra');
     const kb = kq.kichBan;
     assert.match(kb.ten, /^Kịch bản AI · Hàng mới tuần này · /);
     assert.deepEqual(kb.doan.map((d) => d.san_pham?.so ?? null), [null, 15, 12, null], 'thứ tự do AI xếp');
@@ -164,7 +164,7 @@ test('AI soạn kịch bản từ các sản phẩm Đang bán', async (t) => {
     const { demNhe, tichSai } = require('../server/agent/agents/soan-kich-ban');
     const nhieuNhe = {
       ...PHIEU,
-      doan: [PHIEU.doan[0], { so: 0, nguoi_dan: ['Chào các bạn mới vào live nhé'], mai: 'Em tóm lại nhé: quần 15 giá 350 nghìn nhé.', cach_noi: 'vui' }, PHIEU.doan[1]],
+      doan: [PHIEU.doan[0], { so: 0, hinh: [], nguoi_dan: ['Chào các bạn mới vào live nhé'], mai: 'Em tóm lại nhé: quần 15 giá 350 nghìn nhé.', cach_noi: 'vui' }, PHIEU.doan[1]],
       ket_thuc: { nguoi_dan: ['Mở tin nhắn của shop nhé'], mai: 'Cảm ơn cả nhà nhé!', cach_noi: 'ấm' },
     };
     assert.equal(demNhe(nhieuNhe), 5);
@@ -177,7 +177,7 @@ test('AI soạn kịch bản từ các sản phẩm Đang bán', async (t) => {
     assert.match(kq.kichBan.doan[2].loi_nhac, /^Người dẫn:\n- Chào các bạn mới vào live nhé\nMai: \(vui\) Em tóm lại/);
 
     const haiSp = { 12: {}, 15: {} };
-    const giaoLuu = (chu) => ({ so: 0, nguoi_dan: [chu], mai: '', cach_noi: '' });
+    const giaoLuu = (chu) => ({ so: 0, hinh: [], nguoi_dan: [chu], mai: '', cach_noi: '' });
     assert.match(tichSai({ ...PHIEU, doan: [...PHIEU.doan, giaoLuu('a'), giaoLuu('b')] }, haiSp).join(' '), /Có 2 đoạn giao lưu; tối đa 1/);
     assert.deepEqual(tichSai({ ...PHIEU, doan: [...PHIEU.doan, giaoLuu('a')] }, haiSp), []);
   });
@@ -273,9 +273,9 @@ test('AI soạn kịch bản kiểu Đội AI dẫn (F-45): thoại nhiều nhâ
     ten: 'Talk show hàng mới',
     mo_dau: { tiet_muc: 'ban_tin', thoai: [L('Mai', 'Chào cả nhà, Mai đây, trợ lý AI của Nhà Mơ!', 'hào hứng'), L('Tùng', 'Tùng đây, cũng là trợ lý AI nè! <laugh>', 'vui'), L('Hạnh', 'Hạnh, trợ lý AI, chào cả nhà.', 'ấm')], ...khong },
     doan: [
-      { so: 15, tiet_muc: 'hoi_dap', thoai: [L('Tùng', 'Mai ơi, quần số 15 giá bao nhiêu?', 'tò mò'), L('Mai', '350.000đ nè anh, ưng thì chốt 15 kèm màu, size!', 'rõ ràng')], ...khong },
-      { so: 0, tiet_muc: 'do_vui', thoai: [L('Tùng', 'Đố cả nhà quần jean vừa rồi là số mấy?'), L('Mai', 'Bình luận đáp án đi nè!', 'tinh nghịch'), L('Hạnh', 'Đáp án là số 15!')], cho_sau_luot: 2, cho_giay: 20, dap_an: ['15', 'số 15'] },
-      { so: 12, tiet_muc: 'so_ke', thoai: [L('Hạnh', 'Sơ mi số 12 giá 289.000đ, vải linen mát.'), L('Tùng', 'Giá gốc tận 390.000đ luôn! Chốt 12 kèm màu, size nha!', 'trêu')], ...khong },
+      { so: 15, hinh: [], tiet_muc: 'hoi_dap', thoai: [L('Tùng', 'Mai ơi, quần số 15 giá bao nhiêu?', 'tò mò'), L('Mai', '350.000đ nè anh, ưng thì chốt 15 kèm màu, size!', 'rõ ràng')], ...khong },
+      { so: 0, hinh: [], tiet_muc: 'do_vui', thoai: [L('Tùng', 'Đố cả nhà quần jean vừa rồi là số mấy?'), L('Mai', 'Bình luận đáp án đi nè!', 'tinh nghịch'), L('Hạnh', 'Đáp án là số 15!')], cho_sau_luot: 2, cho_giay: 20, dap_an: ['15', 'số 15'] },
+      { so: 12, hinh: [], tiet_muc: 'so_ke', thoai: [L('Hạnh', 'Sơ mi số 12 giá 289.000đ, vải linen mát.'), L('Tùng', 'Giá gốc tận 390.000đ luôn! Chốt 12 kèm màu, size nha!', 'trêu')], ...khong },
     ],
     ket_thuc: { tiet_muc: 'chot_vong', thoai: [L('Mai', 'Cả nhà chốt kèm số, màu, size nha!'), L('Tùng', 'Rồi mở tin nhắn của shop để xác nhận đơn!')], ...khong },
   };
@@ -337,10 +337,10 @@ test('AI soạn kịch bản Radio {ten_shop} (F-49): Điểm tin hàng mới, B
     // AI ghi nhầm tiết mục mở đầu: MOZA vẫn đặt là Điểm tin hàng mới (dấu nhận ra kịch bản Radio).
     mo_dau: { tiet_muc: 'ban_tin', thoai: [L('Mai', 'Radio Nhà Mơ xin chào, Mai là trợ lý AI!', 'ấm'), L('Tùng', 'Tùng đây, cũng là trợ lý AI!'), L('Hạnh', 'Hạnh, trợ lý AI, chào quý vị.')], ...khong },
     doan: [
-      { so: 15, tiet_muc: 'ban_tin', thoai: [L('Tùng', 'Quần jean số 15 giá 350.000đ.'), L('Mai', 'Mẹo nhỏ: lộn trái khi giặt cho bền màu. Chốt 15 kèm màu, size nha!', 'thân tình')], ...khong },
-      { so: 0, tiet_muc: 'loi_nhan', thoai: [L('Hạnh', 'Cảm ơn quý vị đã gửi lời nhắn, mình cùng nghe một bài hát nha.', 'ấm'), L('Tùng', 'Quay lại với hàng mới nè cả nhà!', 'tươi')], ...khong, bai_hat_sau_luot: 1 },
-      { so: 12, tiet_muc: 'ban_tin', thoai: [L('Hạnh', 'Sơ mi linen số 12 giá 289.000đ.'), L('Mai', 'Mặc đi làm hợp lắm, chốt 12 kèm màu, size nha!')], ...khong },
-      { so: 0, tiet_muc: 'alo', thoai: [L('Tùng', 'Nhiều bạn hay hỏi: shop có đổi size không?'), L('Hạnh', 'Shop sẽ báo trong tin nhắn nha.')], ...khong },
+      { so: 15, hinh: [], tiet_muc: 'ban_tin', thoai: [L('Tùng', 'Quần jean số 15 giá 350.000đ.'), L('Mai', 'Mẹo nhỏ: lộn trái khi giặt cho bền màu. Chốt 15 kèm màu, size nha!', 'thân tình')], ...khong },
+      { so: 0, hinh: [], tiet_muc: 'loi_nhan', thoai: [L('Hạnh', 'Cảm ơn quý vị đã gửi lời nhắn, mình cùng nghe một bài hát nha.', 'ấm'), L('Tùng', 'Quay lại với hàng mới nè cả nhà!', 'tươi')], ...khong, bai_hat_sau_luot: 1 },
+      { so: 12, hinh: [], tiet_muc: 'ban_tin', thoai: [L('Hạnh', 'Sơ mi linen số 12 giá 289.000đ.'), L('Mai', 'Mặc đi làm hợp lắm, chốt 12 kèm màu, size nha!')], ...khong },
+      { so: 0, hinh: [], tiet_muc: 'alo', thoai: [L('Tùng', 'Nhiều bạn hay hỏi: shop có đổi size không?'), L('Hạnh', 'Shop sẽ báo trong tin nhắn nha.')], ...khong },
     ],
     ket_thuc: { tiet_muc: 'alo', thoai: [L('Mai', 'Quý vị chốt kèm số, màu, size nha!'), L('Tùng', 'Nhớ gửi lời chúc cho tụi mình!')], ...khong },
   };

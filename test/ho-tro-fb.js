@@ -61,6 +61,12 @@ function fetchMetaGia(meta) {
       if (u.hostname.startsWith('streaming-graph')) return luongSse(meta, phan[0], init.signal);
       const [a, b] = phan;
       if (phuong === 'GET' && b === 'live_videos') return traJson(meta, 200, { data: meta.timLive(a) });
+      if (phuong === 'POST' && b === 'live_videos') return traJson(meta, 200, than.status === 'SCHEDULED_UNPUBLISHED' ? meta.henLive(a, than) : meta.taoLive(a, than)); // HT2 H27, TV2 H29
+      if (!b && phuong === 'POST' && than.event_params) return traJson(meta, 200, meta.doiGioLive(a, than)); // TV2 H30
+      if (!b && phuong === 'DELETE') return traJson(meta, 200, meta.huyLiveHen(a)); // TV2 H31
+      if (!b && phuong === 'GET' && /secure_stream_url/.test(u.searchParams.get('fields') || '')) return traJson(meta, 200, meta.docLive(a)); // TV2 H32
+      if (!b && phuong === 'POST' && than.status === 'LIVE_NOW') return traJson(meta, 200, meta.phatLiveHen(a)); // TV2 H33
+      if (!b && phuong === 'POST' && than.end_live_video) return traJson(meta, 200, meta.ketThucLiveApi(a)); // HT2 H28
       if (phuong === 'GET' && b === 'comments') {
         const since = u.searchParams.get('since');
         return traJson(meta, 200, { data: meta.docBinhLuan(a, since ? Number(since) : null) });
@@ -85,8 +91,10 @@ function fetchMetaGia(meta) {
       if (!b && phuong === 'POST' && than.is_hidden) return traJson(meta, 200, meta.an(a));
       if (!b && phuong === 'GET') {
         const truong = u.searchParams.get('fields') || '';
+        if (truong === 'followers_count') return traJson(meta, 200, meta.soNguoiTheoDoi(a));
         if (truong.includes('can_reply_privately')) return traJson(meta, 200, meta.xemBinhLuan(a));
         if (meta.pages.has(a)) return traJson(meta, 200, { id: a, name: meta.pages.get(a).ten });
+        if (meta.lives.has(a)) return traJson(meta, 200, { id: a, status: meta.lives.get(a).trang_thai }); // F-130
         return traJson(meta, 200, meta.layNguoi(a));
       }
       return traJson(meta, 400, { error: { code: 100, message: `fetchMetaGia: chưa giả đường ${phuong} ${duong}` } });

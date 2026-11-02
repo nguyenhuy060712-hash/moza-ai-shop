@@ -46,6 +46,34 @@ r.post('/dien-tap/hong-luong', (req, res) => {
   res.json(dienTap.trangThai());
 });
 
+// VH1 (F-130, F-132): giả Facebook không thấy live (điện thoại rớt mạng) / luồng bình luận treo không gửi gì.
+r.post('/dien-tap/mat-tin-hieu', (req, res) => {
+  const { bat } = req.body || {};
+  if (typeof bat !== 'boolean') throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', 'Thiếu trạng thái bật/tắt.');
+  const { fbGia, dienTap } = dichVu();
+  fbGia.datMatTinHieu(bat);
+  res.json(dienTap.trangThai());
+});
+
+r.post('/dien-tap/treo-luong', (req, res) => {
+  const { bat } = req.body || {};
+  if (typeof bat !== 'boolean') throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', 'Thiếu trạng thái bật/tắt.');
+  const { fbGia, dienTap } = dichVu();
+  fbGia.datLuongTreo(bat);
+  res.json(dienTap.trangThai());
+});
+
+// VH1 (F-132): giả phần mềm sập rồi mở lại giữa buổi — phòng live tắt hẳn (quên hết trong bộ nhớ) `giay` giây rồi chạy lại.
+// Live giả vẫn phát, bình luận trong lúc tắt phải được đọc bù đúng một lần.
+r.post('/dien-tap/khoi-dong-lai-phong-live', (req, res) => {
+  const giay = Math.min(60, Math.max(1, Number((req.body || {}).giay) || 5));
+  const { phongLive } = dichVu();
+  phongLive.dung();
+  phongLive.matTinHieu = null;
+  setTimeout(() => phongLive.batDau(), giay * 1000).unref?.();
+  res.json({ tat_giay: giay });
+});
+
 r.post('/dien-tap/binh-luan', (req, res) => {
   const { ten, noi_dung: noiDung } = req.body || {};
   res.status(201).json({ binh_luan: dichVu().fbGia.themBinhLuan({ ten, noi_dung: noiDung }) });
@@ -151,7 +179,7 @@ r.post('/dien-tap/nguoi-dong-vai', (req, res) => {
 /**
  * Tập nhanh một chạm (bản 2.5, F-15, F-39): người dùng không phải đi qua Kịch bản → Phiên live → Phòng diễn tập.
  *  - Đã có phiên diễn tập đang mở thì dùng luôn; phiên thật đang mở thì từ chối.
- *  - Chưa có: dùng kịch bản sửa gần nhất nếu có đủ mọi sản phẩm Đang bán; không thì AI soạn, lỗi thì tạo nhanh.
+ *  - Chưa có: dùng kịch bản sửa gần nhất nếu có đủ mọi sản phẩm Đang bán; không thì dùng lại / tạo kịch bản nhanh (KB1 Q2, Q5: không tự soạn AI).
  *  - Bật live giả nếu chưa phát; phòng live gắn phiên vào live giả ngay (quét luôn, không chờ lượt 1 giây).
  * Chưa có sản phẩm Đang bán nào → lỗi SP_KHONG_BAN_DUOC kèm cách làm: Mai cần sản phẩm để có thông tin trả lời.
  */
@@ -169,11 +197,10 @@ r.post('/dien-tap/bat-dau-nhanh', async (req, res) => {
   let canhBao = null;
   if (p && !p.dien_tap) throw new LoiNghiepVu('PHIEN_DANG_MO', `Phiên live thật "${p.ten}" đang mở. Kết thúc phiên đó trước khi tập.`, 409);
   if (!p) {
-    // Dùng lại kịch bản gần nhất nếu có đủ mọi sản phẩm Đang bán và đoạn nào cũng có lời nhắc; không thì AI soạn mới
-    // (người dẫn biết nói gì, Mai biết phần của mình). AI lỗi thì vẫn tập được bằng kịch bản nhanh.
+    // Dùng lại kịch bản gần nhất nếu có đủ mọi sản phẩm Đang bán và đoạn nào cũng có lời nhắc; không thì kịch bản nhanh (KB1).
     // Đội AI dẫn cần kịch bản thoại của đội; các chế độ khác không lấy kịch bản đội.
     const dangBan = sp.mucLucDangBan().map((t) => t.id);
-    // Người tập chọn sẵn một kịch bản đã lưu → dùng đúng kịch bản đó, không tự chọn, không nhờ AI soạn.
+    // Người tập chọn sẵn một kịch bản đã lưu → dùng đúng kịch bản đó, không tự chọn.
     const kbChon = body.kich_ban_id ? kichBan.layKichBan(String(body.kich_ban_id)) : null;
     if (kbChon && doi && !doiAi.laKichBanDoi(kbChon)) {
       throw new LoiNghiepVu('DU_LIEU_KHONG_HOP_LE', `"${kbChon.ten}" không phải kịch bản Đội AI dẫn: chọn kịch bản của đội, hoặc chọn chế độ khác.`);
@@ -181,20 +208,20 @@ r.post('/dien-tap/bat-dau-nhanh', async (req, res) => {
     let kb = kbChon || kichBan.danhSachKichBan().find((k) => {
       const coSp = new Set(k.doan.filter((d) => d.san_pham).map((d) => d.san_pham.id));
       return dangBan.length && dangBan.every((id) => coSp.has(id)) && doiAi.laKichBanDoi(k) === doi
-        && k.doan.every((d) => d.loi_nhac.trim() && (!d.san_pham || d.san_pham.trang_thai === 'dang_ban'));
+        && k.doan.every((d) => kichBan.tachHinh(d.loi_nhac).loi_nhac_sach && (!d.san_pham || d.san_pham.trang_thai === 'dang_ban'));
     });
     if (!kb) {
       if (!dangBan.length) kichBan.taoNhanh(); // báo đúng lỗi "chưa có sản phẩm Đang bán"
-      const { soanKichBan } = require('../agent/agents/soan-kich-ban');
-      const kq = await soanKichBan({ kieu: doi ? 'doi' : 'mai' });
-      if (kq.ok) kb = kq.kichBan;
-      else if (doi) {
-        // Không có thoại thì đội AI không có gì để đọc: báo lỗi thay vì tập với kịch bản trống.
-        throw new LoiNghiepVu('AI_LOI', `AI chưa soạn được kịch bản Đội AI dẫn (${kq.loi?.thong_diep || 'lỗi'}). Bấm thử lại.`, 502);
-      } else {
-        canhBao = `AI chưa soạn được kịch bản (${kq.loi?.thong_diep || 'lỗi'}); đang dùng kịch bản nhanh, lời nhắc để trống.`;
-        kb = kichBan.taoNhanh();
+      // KB1 (Q2, #161): Phòng diễn tập không tự soạn AI nữa (AI soạn = nháp, phải duyệt mới thành kịch bản). Đội AI dẫn cần thoại đã
+      // duyệt → báo, mời "Soạn cùng Mai". Chế độ khác: "Tạo nhanh" — Q5: dùng lại bản Tạo nhanh sẵn có đủ món, không tạo thêm mỗi lần.
+      if (doi) {
+        throw new LoiNghiepVu('CHUA_CO_KICH_BAN_DOI', 'Chưa có kịch bản Đội AI đã duyệt đủ các món Đang bán. Vào Livestream → Kịch bản → "Soạn kịch bản cùng Mai", chọn Đội AI dẫn, duyệt rồi tập.', 409);
       }
+      kb = kichBan.danhSachKichBan().find((k) => {
+        const coSp = new Set(k.doan.filter((d) => d.san_pham).map((d) => d.san_pham.id));
+        return kichBan.laTaoNhanh(k) && dangBan.every((id) => coSp.has(id)) && k.doan.every((d) => !d.san_pham || d.san_pham.trang_thai === 'dang_ban');
+      }) || kichBan.taoNhanh();
+      canhBao = 'Chưa có kịch bản đã duyệt đủ các món Đang bán — đang tập bằng kịch bản nhanh (lời nhắc để trống). Muốn có lời dẫn: Kịch bản → "Soạn kịch bản cùng Mai".';
     }
     p = live.taoPhien({ kich_ban_id: kb.id, che_do_ai: cheDo, dien_tap: true });
     dichVu().khachGia.xoa(); // buổi tập mới: khách giả mới

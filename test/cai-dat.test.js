@@ -21,7 +21,7 @@ test('cài đặt (F-03) và chuyển dữ liệu bản cũ (F-02)', async (t) =
   await t.test('Cài đặt → Bán hàng: mặc định; phí ship chưa đặt là null (AI không tự đoán)', () => {
     assert.deepEqual(caiDat.banHang(), {
       ten_shop: '', sdt_shop: '', dia_chi_shop: '', phi_ship: null, mien_phi_tu: null, gio_giu: 24, nguong_sap_het: 3, nguong_hoan: 2,
-      gio_giu_ngan: 2, phu_trach: '', xung_ho: 'minh_ban', ten_chu_tk: '', ngan_hang: '', so_tk: '', hoi_so_do: false, gia_live_bat: false, dung_anh_khach: false, gio_nghe_may: '', doi_tra_ngan: '', da_dat: [], nguong_don_lon: 500000, so_ngay_hoi_mac: 4, hang_van_chuyen: 'chung', khi_noi_nham_gia: 'ban_theo_gia_noi',
+      gio_giu_ngan: 2, phu_trach: '', xung_ho: 'minh_ban', ten_chu_tk: '', ngan_hang: '', so_tk: '', hoi_so_do: false, gia_live_bat: false, dung_anh_khach: false, gio_nghe_may: '', doi_tra_ngan: '', da_dat: [], nguong_don_lon: 500000, so_ngay_hoi_mac: 4, hang_van_chuyen: 'chung', khi_noi_nham_gia: 'ban_theo_gia_noi', phut_giu_trong_live: 30,
     });
     assert.equal(caiDat.tenShop(), 'shop', 'chưa đặt tên thì gọi chung là shop');
   });

@@ -187,7 +187,9 @@ function kiemDanhSachAnh(sanPhamId, vao, giaTri1) {
 
 /* ---------------- video (#90: chiếu lên màn hình sản phẩm) ---------------- */
 
-const TOI_DA_VIDEO = 3;
+const TOI_DA_VIDEO = 5; // F-156 (#169)
+// Loại video để luật / Mai chọn đúng (F-156): mặc thử · cận chất liệu · xoay 360° · so màu · khác.
+const LOAI_VIDEO = { mac_thu: 'Mặc thử', can_chat_lieu: 'Cận chất liệu', xoay_360: 'Xoay 360°', so_mau: 'So màu', khac: 'Khác' };
 const TEP_VIDEO = /^[a-z0-9]{12,40}.(mp4|webm)$/;
 const thuMucVideo = (sanPhamId) => path.join(thuMucDuLieu(), 'video', sanPhamId);
 
@@ -211,7 +213,9 @@ function duongVideo(sanPhamId, tep) {
   return fs.existsSync(f) ? f : null;
 }
 
-/** Như ảnh: [{tep, mau}], tệp khu tạm được chép sang thư mục sản phẩm; bỏ khỏi danh sách không xóa tệp. */
+/**
+ * Như ảnh: [{tep, mau, loai, co_tieng, giay}] (F-156) — `giay` là thời lượng trình duyệt đo khi tải lên (1–600, video cũ null);
+ * `co_tieng` mặc định tắt. Tệp khu tạm được chép sang thư mục sản phẩm; bỏ khỏi danh sách không xóa tệp. */
 function kiemDanhSachVideo(sanPhamId, vao, giaTri1) {
   const ds = Array.isArray(vao) ? vao : [];
   if (ds.length > TOI_DA_VIDEO) throw new LoiNghiepVu('VIDEO_KHONG_HOP_LE', `Tối đa ${TOI_DA_VIDEO} video.`);
@@ -231,6 +235,11 @@ function kiemDanhSachVideo(sanPhamId, vao, giaTri1) {
     const x = { tep, mau: mau && giaTri1.some((g) => boDau(g) === boDau(mau)) ? giaTri1.find((g) => boDau(g) === boDau(mau)) : null };
     // F-81 (#109): video AI dựng (không quay thật) mang cờ dung_thu — buổi live thật không chiếu.
     if (v?.dung_thu) x.dung_thu = true;
+    x.loai = Object.hasOwn(LOAI_VIDEO, v?.loai) ? v.loai : 'khac';
+    x.co_tieng = v?.co_tieng === true;
+    const giay = v?.giay == null || v.giay === '' ? null : Math.round(Number(v.giay) * 10) / 10;
+    if (giay !== null && !(giay >= 1 && giay <= 600)) throw new LoiNghiepVu('VIDEO_KHONG_HOP_LE', 'Thời lượng video phải từ 1 giây tới 10 phút.');
+    x.giay = giay;
     return x;
   });
 }
@@ -654,7 +663,7 @@ function dongThe(sp, { tonKho = true } = {}) {
   if (sp.ten_goi_khac?.length) them(`Khách hay gọi: ${sp.ten_goi_khac.join(', ')}`, !doan.has('ten_goi_khac'));
   // #90: ảnh / video chiếu được lên màn hình sản phẩm.
   const mauAnh = [...new Set((sp.anh || []).map((a) => a.mau).filter(Boolean))];
-  them(`Ảnh: ${(sp.anh || []).length} ảnh${mauAnh.length ? ` (có ảnh màu ${mauAnh.join(', ')})` : ''}; video: ${(sp.video || []).length ? `${sp.video.length} video` : 'chưa có'}`, false);
+  them(`Ảnh: ${(sp.anh || []).length} ảnh${mauAnh.length ? ` (có ảnh màu ${mauAnh.join(', ')})` : ''}; video: ${(sp.video || []).length ? `${sp.video.length} video (${[...new Set(sp.video.map((v) => (LOAI_VIDEO[v.loai] || 'Khác').toLowerCase()))].join(', ')})` : 'chưa có'}`, false); // HT2 F-152: loại video để Mai chỉ ghi "Hình: video …" có thật
   if (sp.hoi_dap?.length) {
     them('Hỏi đáp của mẫu này:');
     for (const h of sp.hoi_dap) them(`- Hỏi: ${h.hoi} — Đáp: ${h.dap}`);
@@ -790,5 +799,5 @@ module.exports = {
   TRANG_THAI, TEN_TRANG_THAI, O_AI_DOAN, cauHinh, danhMuc, boThongSo, kiemThongSo, chuThongSo, skuTuSinh, nhanPl,
   taoSanPham, suaSanPham, laySanPham, layTheoSo, layBanSua, banSua, doiTrangThai, chiTiet, danhSach, mucLucDangBan,
   demTheoTrangThai, phanLoaiCua, soKeTiep, tenGoi, tenDayDu, doDayDu, dongThe, theChoAi, nguonKiemTra, sanPhamDuocNhac, nhanBan,
-  luuAnhTam, duongAnh, kiemAnh, luuVideoTam, duongVideo,
+  luuAnhTam, duongAnh, kiemAnh, luuVideoTam, duongVideo, LOAI_VIDEO, TOI_DA_VIDEO,
 };

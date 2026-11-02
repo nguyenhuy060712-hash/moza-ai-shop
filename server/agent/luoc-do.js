@@ -2,7 +2,7 @@
 
 /**
  * Kiểm một giá trị theo lược đồ JSON (phần nhỏ mà MOZA dùng: object, string, integer, number, boolean,
- * array, null, enum, required, additionalProperties: false). Dùng cho:
+ * array, null, enum, required, additionalProperties: false, anyOf — KB1 dùng `anyOf: [{…}, {type:'null'}]`). Dùng cho:
  *  - tham số AI gửi khi gọi công cụ (nhà cung cấp đã ép lược đồ, đây là lớp kiểm thứ hai);
  *  - phiếu kết quả của Agent ở hook `khi_agent_xong` (A.8).
  * Trả về danh sách lỗi bằng lời thường; rỗng = hợp lệ.
@@ -24,6 +24,10 @@ function khopKieu(v, t) {
 function kiemLuocDo(v, ld, duong = 'phiếu') {
   const loi = [];
   if (!ld || typeof ld !== 'object') return loi;
+  if (Array.isArray(ld.anyOf)) {
+    const nhanh = ld.anyOf.map((x) => kiemLuocDo(v, x, duong));
+    return nhanh.some((x) => !x.length) ? loi : nhanh.sort((a, b) => a.length - b.length)[0];
+  }
   const cacKieu = [].concat(ld.type || []);
   if (cacKieu.length && !cacKieu.some((t) => khopKieu(v, t))) {
     loi.push(`${duong}: cần kiểu ${cacKieu.join(' hoặc ')}, nhận ${kieu(v)}`);

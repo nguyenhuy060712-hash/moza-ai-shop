@@ -64,6 +64,10 @@ Dữ liệu thử nhanh: Sản phẩm → tạo 1–2 sản phẩm Đang bán (c
 Sơ đồ đầy đủ ở `README.md`. Chỗ quan trọng của phần bán hàng:
 
 ```
+server/sao-luu.js              VH2 F-135: sao lưu đủ (.zip: DB + ảnh + giọng + video + tiếng Đội AI, không .env), lịch tự động, chép ra thư mục chọn,
+                               giữ 14 bản, khôi phục (khoiPhuc → dấu khoi-phuc-cho.json → khởi động lại trong tiến trình → apDungKhoiPhucCho)
+server/nen-zip.js              VH2: đọc / ghi .zip bằng zlib có sẵn (không gói ngoài, không ZIP64)
+server/khoa-mo.js              VH2 F-136: mã PIN (scrypt, cookie moza_phien, tự khóa 15 phút trừ khi live, data/dat-lai-pin); public/js/khoa-mo.js màn hình khóa
 server/nghiep-vu/san-pham.js   sản phẩm, phân loại, ảnh, thẻ cho AI (theChoAi — không có giá vốn / ghi chú nội bộ)
 server/nghiep-vu/kho.js        mọi thay đổi tồn qua ghiThayDoi (tồn luôn = tổng lịch sử kho; doiChieu() để kiểm)
 server/nghiep-vu/don.js        đơn: giữ hàng MỘT giao dịch (giuTrong), bảng chuyển trạng thái, luật AI (bằng chứng, #73)
@@ -131,15 +135,60 @@ server/agent/mieng/gpt-live.js, mieng.js nhanQuyetDinh   BH11 F-112: session.tri
 server/nghiep-vu/giong-rieng.js   BH11 F-114: giọng riêng tạo bằng mô tả (tắt mặc định), chỉ GPT-Live
 server/db/nang-cap/024        BH11: so_lieu_phut, binh_luan_live.tra_loi_luc
 scripts/thu-ai/thu-gpt-live-decisions.js, thu-giong-rieng.js, thu-nhin-mon.js --decisions   BH11: phép thử thật (khóa từ .env, không in)
+server/nghiep-vu/nhap-kich-ban.js   KB1 F-144: nháp kịch bản (026) — phien_ban (XUNG_DOT), lịch sử 20 / hoàn tác, duyệt một giao dịch → kich_ban + kich_ban_cu (5 bản),
+                               sửa bản chính thức qua nháp, mở lại bản cũ, dọn 30 ngày; chuanDanY (dàn ý), dongBoMon (thứ tự món theo đoạn)
+server/agent/agents/ban-kich-ban.js KB1: "Soạn kịch bản cùng Mai" — banY / vietNhap (stream, ws kich_ban.viet) / suaNhap / noi / taoVaMoDau; khoiNguon (khối đệm cố định),
+                               luocDoChung {viec, ban_y|null, viet|null, sua|null}; một mức suy nghĩ cho cả cuộc bàn
+server/agent/agents/soan-kich-ban.js  viecMai / viecDoi / viecRadio, dungDoan, vietMotDoan (dựng chữ đoạn), tichSai / tichSaiDoi, kiemNhap (KB1: máy kiểm nháp trên chữ)
+server/nghiep-vu/mau-kich-ban.js     TV1: thư viện mẫu — đọc / kiểm SKILL.md ở server/cau-hinh/mau-kich-ban/<mã>/ (30 mẫu gốc + _linh-vuc/ 5 tệp; đệm theo giờ sửa tệp),
+                               mẫu của shop (bảng mau_kich_ban_shop, 027), goiYMau (3 thẻ, tính bằng mã), khoiChoAi (khối lời nhắc), rutKhung / luuMauShop ("Lưu làm mẫu")
+server/nghiep-vu/lich-ngay.js        TV2: lịch các phiên một ngày (028) — xepNgay (bằng mã), soanCaNgay (khóa đệm soan:<ngày>, câu đã dùng, {phien_sau}),
+                               duyetCaNgay + dienPhienSau, sapToi / taoPhienTuLich (không tự phát; bỏ lỡ sau 15 phút), dangLenPage (hẹn giờ có xác nhận), henCuaPhien (Lên sóng vào buổi hẹn)
+public/js/man-hinh/lich-ngay.js       TV2: tab Livestream → Lịch hôm nay; veTheSapToi (thẻ Lên sóng, cũng ở Trang chủ). Thanh nhịp + phiên kế: nd-mon.js
+public/js/man-hinh/thu-vien-mau.js    TV1: bước 0 "Chọn kiểu buổi" (chonKieuBuoi) + trang #/live/kich-ban/mau (veThuVien)
+public/js/man-hinh/soan-kich-ban.js   KB1: màn hai nửa #/live/kich-ban/nhap/<id> (trò chuyện | dàn ý / bản nháp), tự lưu 1,5 giây; live.js tab Kịch bản = danh sách Nháp / Chính thức
+server/db/nang-cap/026        KB1: nhap_kich_ban, kich_ban.dan_y, kich_ban_cu, agent_run.token_doc_dem / token_ghi_dem, model soan_kich_ban → gpt-6.1-terra
+scripts/thu-ai-kb1.js          KB1: phép thử thật một cuộc soạn trọn (trần cứng 0,10 USD, KB1_DA_TIEU / KB1_DEN / KB1_TOI_DA_RA)
 server/man-hinh-san-pham.js    #90: Màn hình sản phẩm (dung = dựng nội dung, docLenh = lệnh bằng lời), hai chế độ chuyển cảnh
-server/obs.js                  #90: nối OBS qua obs-websocket v5 (xác thực, chuyển cảnh, "Tạo cảnh Moza")
+server/obs.js                  #90: nối OBS qua obs-websocket v5 (xác thực, chuyển cảnh, "Tạo cảnh Moza"). HT2: 6 cảnh (Sắp bắt đầu, Cận, Cảm ơn),
+                               mờ dần 0,3 giây, bộ lọc hạ nhạc; phát / dừng / đo; datDiaChiPhat (rtmp_custom, cài đặt cũ ở trường riêng #dichVuCu)
+                               + traDiaChiPhatCu; kiemCauHinh (bỏ khóa); TỰ NỐI LẠI ở đây (lùi 1→2→5→10 giây), dong({vinhVien}); cheKhoa()
+server/song-obs.js             HT2: sức khỏe luồng (danhGia / giuMuc thuần, obs.suc_khoe, đèn 3 màu), kiểm trước live, hạ nhạc khi video có tiếng,
+                               LÊN SÓNG / KẾT THÚC: kiemLen (mã xác nhận một lần 10 giây) → len → chayLen (cách A / B / buổi tập) → chayKetThuc; hongLen
+server/api/song.js             HT2: GET /song, POST /song/kiem, /song/len {xac_nhan}, /song/ket-thuc {giu_ms ≥ 2000}
 server/ws.js → bus             kênh sự kiện nội bộ: dịch vụ trong máy chủ nghe cùng sự kiện đẩy lên màn hình
-public/man-hinh-san-pham.html  trang 1920×1080 cho OBS; public/thanh-chu.html nền trong suốt
-public/js/man-hinh/len-song.js khối "Lên sóng" của Màn hình người dẫn; cai-dat-obs.js mục Cài đặt → OBS
+public/man-hinh-san-pham.html  trang cho OBS (dọc 1080×1920 mặc định / ngang); HT1: mẫu sap_bat_dau, cam_on_buoi; video phát một lần, ?xem_truoc=1 tắt tiếng
+public/thanh-chu.html          HT1 (F-145): 6 vùng Z1–Z6 (token CSS --zN-x/y/w/h cho html.doc và ngang); chỉ NGHE mhsp.*
+public/js/man-hinh/len-song.js khối "Lên sóng" của Màn hình người dẫn (HT1: thẻ "Trên sóng" + nút Ẩn; HT2: taoNutSong — Lên sóng bấm hai lần, Kết thúc giữ 2 giây,
+                               cũng hiện ở màn "Đang chờ live" của nguoi-dan.js; phím 4 = cảnh Cận); cai-dat-obs.js mục Cài đặt → OBS (HT1: 3 công tắc; HT2: nguồn nhạc,
+                               micro, Cách Lên sóng, Kiểm tra trước khi lên sóng)
+server/dao-dien.js             HT1: Đạo diễn — HangThe (thẻ Z2: đứng ≥ 6 giây, cùng loại 90 giây bỏ, chờ ≤ 3), phụ đề theo phatDen (≤ 4 lần/giây),
+                               GomChot (≤ 2 báo chốt / 10 giây), baoBinhLuan (gọi từ mieng.layCauHoi, dan-doi.batDauPhat, phong-ai.giaoMai / noiGoiY).
+                               HT2: luật chọn hình — datHinh (cổng nhịp: cảnh ≤ 1/8 giây, nội dung ≤ 1/6 giây, UU nguy_cap > kich_ban > luat > mai,
+                               người dẫn 20 giây, biChan = Dừng mọi thứ / Dừng AI / AI tắt), khiDoiDoan (L2 dòng Hình, L3 video mặc thử), khiBinhLuan
+                               (L6 màu, L7 chất liệu), buocImLang (L11), choDoiCanh (L13 sức khỏe luồng); hoiMau, hoiChatLieu, docHinhDoan
+server/nghiep-vu/kich-ban.js   HT2 (F-152): DONG_HINH, laDongHinh, tachHinh — dòng "Hình:" lọc ngay trong tachLoiNhac (và doi-ai.tachThoai, nd-mon.js)
+server/nghiep-vu/loc-len-song.js  HT1 (F-149): lọc bình luận lên sóng bằng mã; lời tục ở server/cau-hinh/tu-tuc.json (có dấu / bỏ dấu)
 ```
+
+Sự kiện `mhsp.*` mới (HT1, `docs/16` mục 4.3): `mhsp.trang_thai {dang_live, mon_thu, tong_mon, tiep, canh}` (ManHinhSanPham.baoSong), `mhsp.phu_de {chu, ai, xong}`,
+`mhsp.the {loai: cach_dat|binh_luan|het_hang|tiep_theo, …, giay}`, `mhsp.an_the {loai | '*'}`, `mhsp.cai_dat {ting}`; `mhsp.chot` thêm `gom`; `mhsp.hien.san_pham` thêm
+`con_dong`, `cu_phap_mau`; `mhsp.hien.video` thêm `loai`, `co_tieng`, `giay`. `mhsp.tiep_theo` cũ vẫn phát (bản OBS cũ cache trang) — bỏ ở HT2.
+HT3 (#171, bản gọn cho điện thoại): `nhan_ai` = `{hien, chu:'AI', mo_ta}` (trên hình chỉ huy hiệu); `mhsp.hien.san_pham.nhan_gia_ngan` ("Giá live" / "−N %", chỉ khi có giá thật F-93 / F-76);
+sap_bat_dau thêm `cu_phap_mau`, cam_on_buoi `mon_chot[].anh/gia`. Cảnh mặc định Phòng live; `laDieuMoi` (ảnh một màu, ảnh khách) → Cả hai (khung Z3 y 380), còn lại toàn khung;
+Z3 đang hiện thì thẻ Z2 chờ (`DaoDien.z3Dang`, `HangThe` `{dung}`). Khung ảnh Z3 = trang riêng `public/khung-anh.html` (nguồn OBS "Moza · Khung ảnh", `obs.js KHUNG_Z3`); giá màn live viết ngắn `giaNgan` (`gia_ngan`, `gia_goc_ngan`);
+"Còn:" chỉ ghi số khi ≤ 3, mảnh `phan` để tô cam (`conDong`). Chụp so với bản vẽ: `scripts/chup-man-obs.js` (cổng 5199) → `docs/thiet-ke-obs/that/`.
+`mhsp.hieu_ung {kieu:'it'|'thuong'}` HT2 phát từ song-obs (luồng vàng / đỏ). Sự kiện mới HT2 (không phải mhsp.*): `obs.suc_khoe`, `song.trang_thai`. Cổng video có tiếng: `mieng.tamNgheDen(ms)` (giữ hàng `hoi` / `duaNguCanh`, ngừng `guiAm`), `doiAi.choDen(ms)`.
 
 Dễ vấp (#90): trang cho OBS dùng `setTimeout` chứ không `requestAnimationFrame` (nguồn trình duyệt / tab ẩn ngừng vẽ khung →
 nội dung mờ mãi); `replaceChildren` của trình duyệt in `null` / `false` thành chữ — lọc trước khi truyền.
+HT1: thẻ / phụ đề dùng hiệu ứng CSS — tab trình duyệt ở nền không chạy hiệu ứng nên chụp ảnh bản xem thử phải đưa tab lên trước;
+HT2: KHÓA LUỒNG không bao giờ gán vào đối tượng sống lâu, không vào trangThai / phat / nhật ký / CSDL — test `ht2-dao-dien-hinh` quét cả năm nơi;
+mọi lỗi từ Facebook / OBS qua `cheKhoa()`. ManHinhSanPham.chieu / chuyenCanh có 4 kiểu `boi`: nguoi (khóa 20 giây), he_thong (nút Lên sóng /
+Kết thúc — không bị Dừng mọi thứ chặn, không khóa), ai, tu_dong (cả hai bị `khoaHinh` + biChan chặn). Kịch bản lưu VẪN chỉ {san_pham_id, loi_nhac}:
+dòng Hình nằm trong chữ — chỗ mới nào đọc loi_nhac để NÓI phải đi qua tachLoiNhac / tachThoai. OBS giả dùng chung `test/ho-tro-obs.js`.
+đừng sửa chữ trong JS bằng `python` có `
+` (ra dấu xuống dòng thật làm hỏng biểu thức chính quy — đã gặp ở `thanh-chu.html`).
 
 ---
 
@@ -191,6 +240,15 @@ Chỗ dễ vấp: `hạn Chờ duyệt` chỉ áp cho việc có `het_han_luc` (
 | GD1 Giao diện gọn và rõ | Code xong 28/10/2026, 768 test đạt (tag `gd1-giao-dien`, 0 USD): menu trái 3 nhóm, Hôm nay, Bắt đầu live 3 bước, Đơn hàng 4 tab, Sản phẩm 5 tab, bảng trạng thái và định dạng chung, phông trong máy, "AI & kênh", hạn Chờ duyệt 24 giờ (nâng cấp 023). Chụp 16 màn × 2 cỡ ở `data/tam-test/ui-gd1/`. Quyết định tự đưa ra: `SPEC.md` mục 12 |
 | BH11 Mai thông minh hơn | Code xong 28/10/2026, 791 test đạt (tag `bh11-mai-thong-minh`): Màn hình người dẫn chế độ sân khấu (tách 4 khối, không cuộn ở 1366 × 768), bảng huấn luyện (nâng cấp 024), chạm bình luận để Mai soạn, tông giọng, MOZA nhìn + Mai đổi thẻ bằng Decisions (thử thật 52/52; GPT-Live + Decisions chạy được), giọng riêng làm sẵn (tắt). Thử thật BH11 0,047 USD (cộng dồn đợt 0,092 / 0,50 USD). Chờ chủ dự án chọn cỡ chữ ở 2 m, nghe `docs/nghe-bh11/giong-rieng.wav` |
 | BH12 Kịch bản buổi sau | Code xong 28/10/2026, 797 test đạt (tag `bh12-kich-ban-buoi-sau`, 0 USD): Báo cáo → Tổng kết có bảng từng đoạn (ra đơn / người xem bỏ đi) và nút "Mai đề xuất kịch bản buổi sau" → nháp sửa được → lưu thành kịch bản. Model thật chưa chạy (chờ khóa); số người xem cần Facebook thật. **Hết đợt BH10 → BH12** (BH13 Zalo hoãn) |
+| VH1 Live không gãy | Code xong 28/10/2026, 815 test đạt (tag `vh1-live-khong-gay`, 0 USD): mất tín hiệu live chờ 90 giây (Facebook xác nhận xong thì kết thúc ngay) + "Nối vào buổi đang dở?", luồng bình luận im 30 giây → hỏi định kỳ, đọc bù từ bình luận đã lưu, giữ máy thức khi live, dòng ổ đĩa, hoãn hủy đơn khi máy vừa thức, dải đỏ / vàng + nút "Bật lại micro" ở Màn hình người dẫn, ước tính USD/giờ, nhật ký ra `data/nhat-ky/`. **Chờ chủ dự án duyệt**, rồi VH2 (`docs/phieu-vh2.md`) |
+| VH2 Không mất dữ liệu | Code xong 28/10/2026, 824 test đạt (tag `vh2-khong-mat-du-lieu`, 0 USD): tự sao lưu mỗi ngày + sau live thật (.zip gồm ảnh, giọng, không có khóa), chép ra thư mục Google Drive / USB, giữ 14 bản, khôi phục tự mở lại phần mềm, mã PIN mở phần mềm (tắt mặc định). Google Drive thật chưa thử (chủ shop cài) |
+| VH3 Đơn và tiền chặt | Code xong 28/10/2026, 837 test đạt (tag `vh3-don-tien-chat`, nâng cấp 025, 0 USD): chốt trùng không cộng, sửa tồn khi đang giữ, số tiền đã nhận + sổ trả lại, giữ 30 phút trong live, hoàn theo số điện thoại, làm hàng loạt + dán mã vận đơn, phí ship trống chặn live thật. **Phần tiền cần người rành kế toán xem** |
+| KB1 Soạn kịch bản cùng Mai | Code xong 28/10/2026, 850 test đạt (tag `kb1-soan-kich-ban`, nâng cấp 026): bàn dàn ý → viết nháp (chữ chạy dần) → sửa bằng lời / tay (chỉ đoạn được nhắc, ghim, hoàn tác, xem đổi gì) → Duyệt mới thành kịch bản chính thức; Phòng diễn tập không tự soạn AI; BH12 đi cùng luồng. Thử thật `gpt-6.1-terra` 0,0788 USD (một cuộc soạn trọn ≈ 0,05). **Hết đợt 3.17 — chờ chủ dự án duyệt** |
+| HT1 Màn live cuốn hút | Code xong 28/10/2026 (tag `ht1-man-live`, 0 USD) — xem `SPEC.md` mục 12 "Kết quả HT1". Chờ chủ dự án duyệt |
+| HT2 Đạo diễn hình tự động | Code xong 28/10/2026 (tag `ht2-dao-dien-hinh`, thử thật 0,0148 USD): sức khỏe luồng + đèn OBS 3 màu, kiểm trước live, Tạo cảnh 6 cảnh + mờ dần + hạ nhạc, 14 luật chọn hình + cổng nhịp, dòng "Hình:" trong kịch bản (Mai không đọc), nút Lên sóng (A: MOZA tạo live / B: khóa trong OBS) / Kết thúc. **Hết đợt 3.18 — chờ duyệt**; việc chủ dự án: "Việc chủ dự án cần làm — sau đợt 3.18" cuối mục 12 `SPEC.md` |
+| HT3 Màn gọn cho điện thoại | Code xong 29/10/2026 (tag `ht3-man-gon`, 0 USD): Thanh chữ + Màn hình sản phẩm theo bản vẽ `docs/thiet-ke-obs/` (tối đa 3 lớp, thẻ món không ảnh y 1228–1424, nhãn AI chỉ huy hiệu, giá khuyến mại chỉ khi có giá thật, cảnh mặc định Phòng live). Ảnh so sánh `docs/thiet-ke-obs/that/`. **Chờ duyệt**; việc chủ dự án: "Việc chủ dự án cần làm — sau HT3" (mục 12 `SPEC.md`) |
+| TV1 Thư viện mẫu kịch bản | Code xong 01/11/2026, tự duyệt (tag `tv1-thu-vien-mau`, nâng cấp 027, thử thật 0,0192 USD): 30 mẫu SKILL.md + 5 lĩnh vực, dòng `Nhịp:` không đọc lên, bước 0 Chọn kiểu buổi, Thư viện mẫu, Lưu làm mẫu, bộ kiểm trải nghiệm mua hàng |
+| TV2 Live cả ngày | Code xong 01/11/2026, tự duyệt (tag `tv2-live-ca-ngay`, nâng cấp 028, thử thật 0,0715 USD, 908 test): Lịch hôm nay (xếp bằng mã, soạn cả ngày, duyệt cả ngày, câu hẹn phiên sau), thẻ Lên sóng 5 phút trước, đăng lịch lên Page có xác nhận, thanh nhịp người dẫn |
 | Cổng Facebook thật | **Chưa làm** — cần chủ dự án tạo Page / ứng dụng Meta bán hàng riêng, `cloudflared`, tài khoản thứ hai |
 
 Chi tiết, chi phí, lỗi tìm ra khi thử: `SPEC.md` mục 12 "Kết quả các mốc" và "Quyết định khi chủ dự án vắng".
@@ -208,6 +266,13 @@ Chi tiết, chi phí, lỗi tìm ra khi thử: `SPEC.md` mục 12 "Kết quả c
 0b. **Đợt nâng cấp 3.10 — BH10 → BH12** (`SPEC.md` 3.10, 27/10/2026, chưa code): nghiên cứu `docs/09-nghien-cuu-nang-cap-2026-10-27.md`;
    quyết định #128 → #137, tính năng F-108 → F-117, mốc và việc chủ dự án ở mục 12. **BH10 đã code 28/10/2026** (tag
    `bh10-san-sang-live`), **GD1 28/10** (`gd1-giao-dien`), **BH11 28/10** (`bh11-mai-thong-minh`); **BH12 28/10** (`bh12-kich-ban-buoi-sau`) — **hết đợt BH10 → BH12**; việc tiếp theo là danh sách "Việc chủ dự án cần làm — sau đợt BH10 → BH12" cuối mục 12 `SPEC.md`.
+0d. **Đợt 3.17 — VH1 → VH2 → VH3 → KB1** (`SPEC.md` 3.17, 28/10/2026) — **ĐÃ CODE XONG CẢ 4 MỐC** (tag `vh1-live-khong-gay`, `vh2-khong-mat-du-lieu`, `vh3-don-tien-chat`,
+   `kb1-soan-kich-ban`), chờ chủ dự án duyệt; việc tiếp theo: danh sách **"Việc chủ dự án cần làm — sau đợt 3.17"** cuối mục 12 `SPEC.md`. Rà soát vận hành thật `docs/13`
+   (live tắt oan khi mất tín hiệu, máy ngủ, sót bình luận, chốt trùng cộng dồn, sửa tồn khi đang giữ, thu hộ sai khi đã nhận tiền, sao lưu…),
+   soạn kịch bản cùng AI `docs/12`; #155 → #160, F-130 → F-144, nâng cấp 025 (VH3), 026 (KB1). Phiếu: `docs/phieu-vh1.md` … `phieu-kb1.md`.
+0f. **HT3 "Màn gọn cho điện thoại"** (#171, F-158, phiếu `docs/phieu-ht3.md`) — **ĐÃ CODE** (tag `ht3-man-gon`), chờ duyệt; xem "Kết quả HT3" mục 12 `SPEC.md`.
+0e. **Đợt 3.18 — HT1 → HT2** (OBS và hiển thị live; thiết kế `docs/16`, #162 → #170, F-145 → F-157) — **ĐÃ CODE XONG** (tag `ht1-man-live`, `ht2-dao-dien-hinh`), chờ duyệt;
+   việc tiếp theo: **"Việc chủ dự án cần làm — sau đợt 3.18"** cuối mục 12 `SPEC.md` (OBS 33, Tạo cảnh lại, quyền `pages_manage_posts` + App Review, phép thử thật mục 7).
 
 1. Chủ dự án làm danh sách "Việc chủ dự án cần làm" (`SPEC.md` mục 12).
 2. **Cổng Facebook thật** — đặc biệt: bình luận **live** có nhắn riêng được không (`can_reply_privately`), tin riêng rơi vào
@@ -239,10 +304,19 @@ Chủ dự án **không rành kỹ thuật** và làm cùng Claude Code (lời d
 - **AI và đơn hàng:** AI chỉ xác nhận / hủy (cần id tin khách làm bằng chứng), chỉ sửa món theo tin khách **mới hơn** lần sửa món
   gần nhất và là lời xin mua / đổi thật. Luật này nằm trong mã (`cong-cu/don.js`), không chỉ trong lời dặn — thử AI thật đã thấy
   model tự thêm món khi khách chỉ hỏi.
+- **Live tự kết thúc (VH1):** `phong-live.js` chỉ kết thúc ngay khi `trangThaiLive` = `da_ket_thuc`; "không thấy live" thì chờ `cho_mat_live_giay` (90). Test cũ dùng `fb.ketThucLive()` của Facebook giả nên vẫn kết thúc ngay;
+  muốn giả rớt mạng thì `fb.datMatTinHieu(true)`. Bộ Kết nối Facebook mới phải có `trangThaiLive` (nằm trong `BAT_BUOC`).
+- **Luồng bình luận (VH1):** `moLuongBinhLuan` có tham số thứ tư `khiCoTin` — bộ Kết nối phải gọi nó ở mỗi mẩu dữ liệu (kể cả ping), không thì phòng live coi luồng là treo sau 30 giây. Mốc đọc bù lấy từ cơ sở dữ liệu, không giữ trong bộ nhớ.
+- **Sao lưu / khôi phục (VH2):** khôi phục không thay tệp lúc đang chạy — chỉ ghi dấu `data/khoi-phuc-cho.json` rồi `khoiDongLai()` (đặt ở `index.js`); `apDungKhoiPhucCho` chạy TRƯỚC `moCSDL`.
+  Thêm thư mục dữ liệu mới cần sao lưu → thêm vào `THU_MUC_GOM` trong `sao-luu.js`. Thêm cài đặt "của máy này" không được lùi khi khôi phục → thêm vào `KHOA_GIU`.
+  Dọn bản cũ chỉ xóa tệp khớp mẫu tên (`MAU_ZIP`, `moza-*.db`, `truoc-*.db`), không đụng thư mục con.
+- **Mã PIN (VH2):** đường API mới mà trang OBS cần lúc khóa → thêm vào `DUONG_OBS` trong `khoa-mo.js`; sự kiện /ws cho OBS phải bắt đầu bằng `mhsp.` (kênh `?kenh=obs` chỉ nhận loại đó).
+  Test dùng `khoaMo._datLai()` vì phiên PIN nằm trong bộ nhớ của tiến trình.
+- **Nhật ký ra tệp (VH1):** `data/nhat-ky/` (bản xem thử: `data/xem-thu/nhat-ky/`); khi chạy test (`NODE_TEST_CONTEXT`) không gắn ghi tệp và không mở tiến trình giữ máy thức.
 - **Tồn kho:** không `UPDATE phan_loai SET ton` trực tiếp; luôn qua `kho.ghiThayDoi` (có lịch sử).
 - **Lời dặn và Skill mẫu:** sửa `loi-dan-mau.json` / `skill-mau.json` thì thêm bản cũ vào `*-cu.json` để dữ liệu đang chạy được
   nâng. (Lần chuyển sang bán hàng, nâng cấp 012 xóa hết lời dặn / Skill tuyển dụng nên hai tệp `*-cu.json` đang trống.)
-- **Đổi cấu trúc dữ liệu:** thêm `server/db/nang-cap/NNN-*.sql` mới, không sửa tệp đã chạy (bản xem thử đã chạy tới 024; tệp kế tiếp 025).
+- **Đổi cấu trúc dữ liệu:** thêm `server/db/nang-cap/NNN-*.sql` mới, không sửa tệp đã chạy (bản xem thử đã chạy tới 025; tệp kế tiếp 026).
 - SQL chỉ trong `server/nghiep-vu/`. Mọi chỗ gọi Facebook qua hợp đồng chung; bộ thật và bộ giả cùng dạng.
 - `node` trong Git Bash là bản 24; dùng `"C:\Program Files\nodejs\node.exe"`. Ổ C gần đầy: đặt `TEMP`/`TMP` sang `data\tam-test`.
 - Sửa tệp bằng lệnh shell có dấu `\` trong biểu thức chính quy dễ bị mất dấu `\` → dùng công cụ sửa tệp trực tiếp.
@@ -253,6 +327,21 @@ Chủ dự án **không rành kỹ thuật** và làm cùng Claude Code (lời d
   dặn. Một bình luận chỉ nhắn riêng được MỘT tin (Meta) — mọi đường phải giữ lượt qua `luot-nhan-rieng.js` trước khi gửi.
 - **Câu trên sóng do mã soạn (BH6):** tư vấn size, số người chốt, cảm ơn, bình chọn, thẻ nhắc đều bằng mã — câu mẫu ở
   `doi-ai-cau-mau.json`, từ khóa ở `tu-khoa.json`, từ cấm ở `tu-cam.json`. Mọi câu mẫu mới phải qua test quét K11 (`test/k11.test.js`).
+- **Tiền của đơn (VH3):** đã nhận lưu bằng SỐ (`don.da_nhan_tien`, ròng) + sổ `tien_don` (nhận / trả lại); bất biến `da_nhan_tien = Σ nhan − Σ tra_lai` — chỉ đổi qua
+  `ghiTien` trong `don.js` (đã dùng ở `nhanTien`, `traLai`, giao xong, gộp đơn). Đọc tiền luôn qua `d.tien` (`tienCua`: phải thu, đã nhận, chênh, thu hộ) — đừng dùng
+  `da_nhan_tien_luc` để biết "đã trả đủ chưa" (chỉ là lúc nhận lần đầu). Đơn hủy / hoàn phải thu = 0. Thu hộ ở phiếu, tệp hãng = `d.tien.thu_ho`. Test chuỗi ngẫu nhiên
+  đối chiếu sổ ở `test/vh3-don-tien-chat.test.js`. **Phần tiền cần người rành kế toán xem trước khi live thật (#127).**
+- **Kho thiếu cho đơn giữ (VH3):** kiểm kê được ghi tồn < đang giữ; `con_ban_duoc` không bao giờ âm (chặn ở `kho.conHang`), ô có `thieu`. Gửi đơn khi tồn không đủ sẽ lỗi tồn âm — báo khách hết trước.
+- **Chốt lặp, giữ 30 phút (VH3):** bình luận chốt món đã có trong đơn mở mà không có ý thêm (`tu-khoa.json` `chot_them`) → không cộng (`chot-don.js` `chotLap`).
+  Trong live người chưa bấm giữ `phut_giu_trong_live` (30) phút — test tua giờ phải tính theo phút, không còn 12 giờ. Bom hàng đếm theo khách / nick / số điện thoại: `don.soHoanCua(d)`.
+- **Không đường tự phát (TV2):** lịch ngày chỉ tạo phiên / hẹn giờ trên Page sau khi người bấm; StartStream chỉ qua `/song/len` có mã xác nhận. Buổi đã hẹn lỗi khi Lên sóng → KHÔNG `ketThucLive` (cờ `tuLich`).
+- **Đệm OpenAI (tra 01/11/2026):** `ttl '12h'` ghi 2,5 × giá vào; chỉ đọc lại ở điểm ngắt. Việc gọi AI có khối cố định dài thì bật `diemDem: true` trong `chayAgent` (như `ban-kich-ban.js`) — khối chung đặt TRƯỚC khối hay đổi. SPEC mục 12 "Kết quả — Điểm ngắt đệm OpenAI".
+- **Dòng máy trong kịch bản (HT2 + TV1):** `Hình:` và `Nhịp:` không bao giờ đọc lên — mọi chỗ tách lời phải dùng `kich-ban.laDongMay` (máy chủ) / `nd-mon.laDongMay` (trình duyệt), không tự viết biểu thức riêng. Lược đồ OpenAI: `required` không được trùng (mở đầu và kết dùng chung một khuôn — `structuredClone` giữ chung).
+- **Kịch bản chính thức chỉ qua Duyệt (KB1):** AI không bao giờ lưu thẳng kịch bản — mọi lượt AI ghi vào `nhap_kich_ban`, chỉ `nhap-kich-ban.duyet` (người bấm, không còn lỗi đỏ) ghi `kich_ban`.
+  `GET /kich-ban` (ô chọn live / buổi tập / soạn bài) chỉ đọc bản chính thức. Đường `/kich-ban/nhap…` phải khai báo TRƯỚC `/kich-ban/:id`. Duyệt gộp nhiều việc → dùng `taoKichBanTrong` /
+  `suaKichBanTrong` (không gọi bản có giao dịch riêng). AI sửa chỉ được áp theo mã đoạn; đoạn ghim chặn bằng mã ở `suaNhap`, không tin lời dặn.
+- **Lưu đệm của "Soạn cùng Mai" (KB1):** khối nguồn trong lời dặn phải giống hệt từng ký tự giữa các lượt — không đưa ngày giờ, số còn, lịch "buổi kế" vào `khoiNguon` (test so hai lượt);
+  một lược đồ chung cho cả cuộc bàn; **cùng một mức suy nghĩ** (đổi mức là OpenAI trượt đệm — đo khi thử thật). Tiền có đệm: `tinhChiPhi(model, vao, ra, { dem, ghiDem })`, `vao` đã gồm token đệm.
 - **Đơn và kho (BH7):** đơn Đã xác nhận bị đổi món (khách, AI, gộp) tự về Chờ xác nhận — người sửa tay truyền `{ boi: 'nguoi' }`
   (API đã làm). Hàng trả về (hủy, bớt, đổi, nhập, nhận hoàn) gọi `cho-hang.nhuongSuatTrong` trong cùng giao dịch — tạo đơn trong giao
   dịch khác thì dùng `don.taoDonTrong(db, …)`, không gọi `taoDon` lồng (BEGIN lồng sẽ lỗi). Giá của dòng đơn chỉ lấy từ

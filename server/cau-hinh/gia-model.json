@@ -1,5 +1,5 @@
 {
-  "_ghi_chu": "Bảng giá model (F-14, A.11): USD cho 1 triệu token vào / ra. Sửa file này khi hãng đổi giá, không cần sửa mã. Tra 23/9/2026 theo nguồn ở SPEC.md mục 6. gemini-3.8-flash đang giá khuyến mãi tới 31/12/2026; từ 1/1/2027 là 1,50 / 7,50. Model không có trong bảng thì tính theo 'mac_dinh' (giá cao nhất) để mức trần không bị hụt. Bản 3.1 (tra 25–26/9/2026, #86): thêm gpt-6-astra, claude-fable-5-1 (10 / 50); gemini-3.5-flash-lite 0,30 / 2,50 (tra trang giá Gemini API 26/9/2026). Bản 3.4 (tra trang giá Gemini API cập nhật 24/9/2026, F-67): khối \"tu_ngay\" — giá đổi theo ngày gọi, chi-phi.js tự chọn; từ 1/1/2027 gemini-3.8-flash 1,50 / 7,50 và TTS gấp đôi; Gemini 3.8 Live KHÔNG đổi giá. Phần hình của miệng Live (IMAGE, VIDEO) 1 USD / 1 triệu token vào. BH10 (tra 28/10/2026, docs/11 mục 1, F-111): thêm gpt-6.1-sol 2 / 10, gpt-6.1-terra 1 / 5, claude-sonnet-5-5 2 / 10, claude-haiku-5-5 0,10 / 0,50; máy đọc gpt-realtime-2.1-mini; khối tts_ky_tu (ElevenLabs, USD / 1.000 ký tự). Ô \"tat_ngay\" (YYYY-MM-DD) = ngày hãng tắt model: còn ≤ 30 ngày bảng Sẵn sàng báo vàng, đã tắt báo đỏ (chi-phi.js modelSapTat).",
+  "_ghi_chu": "Bảng giá model (F-14, A.11): USD cho 1 triệu token vào / ra. Sửa file này khi hãng đổi giá, không cần sửa mã. Tra 23/9/2026 theo nguồn ở SPEC.md mục 6. gemini-3.8-flash đang giá khuyến mãi tới 31/12/2026; từ 1/1/2027 là 1,50 / 7,50. Model không có trong bảng thì tính theo 'mac_dinh' (giá cao nhất) để mức trần không bị hụt. Bản 3.1 (tra 25–26/9/2026, #86): thêm gpt-6-astra, claude-fable-5-1 (10 / 50); gemini-3.5-flash-lite 0,30 / 2,50 (tra trang giá Gemini API 26/9/2026). Bản 3.4 (tra trang giá Gemini API cập nhật 24/9/2026, F-67): khối \"tu_ngay\" — giá đổi theo ngày gọi, chi-phi.js tự chọn; từ 1/1/2027 gemini-3.8-flash 1,50 / 7,50 và TTS gấp đôi; Gemini 3.8 Live KHÔNG đổi giá. Phần hình của miệng Live (IMAGE, VIDEO) 1 USD / 1 triệu token vào. BH10 (tra 28/10/2026, docs/11 mục 1, F-111): thêm gpt-6.1-sol 2 / 10, gpt-6.1-terra 1 / 5, claude-sonnet-5-5 2 / 10, claude-haiku-5-5 0,10 / 0,50; máy đọc gpt-realtime-2.1-mini; khối tts_ky_tu (ElevenLabs, USD / 1.000 ký tự). Ô \"tat_ngay\" (YYYY-MM-DD) = ngày hãng tắt model: còn ≤ 30 ngày bảng Sẵn sàng báo vàng, đã tắt báo đỏ (chi-phi.js modelSapTat). KB1 (tra 28/10/2026, guides/prompt-caching, docs/14 C2, R3): khối \"dem\" — hệ số giá token lưu đệm câu lệnh so với giá vào: doc_dem (đọc đệm) mặc định 0,1, ghi_dem (ghi đệm) 1,25; model nào khác thì ghi ô doc_dem / ghi_dem trong model đó (gpt-6.1-sol, gpt-6.1-terra đọc đệm 0,05). Tra lại 01/11/2026: ghi đệm giữ 12 giờ (ttl '12h') = 2,5 × — ô ghi_dem_12h.",
   "model": {
     "gemini-3.8-flash": {
       "vao": 0.75,
@@ -35,11 +35,13 @@
     },
     "gpt-6.1-sol": {
       "vao": 2,
-      "ra": 10
+      "ra": 10,
+      "doc_dem": 0.05
     },
     "gpt-6.1-terra": {
       "vao": 1,
-      "ra": 5
+      "ra": 5,
+      "doc_dem": 0.05
     },
     "claude-sonnet-5-5": {
       "vao": 2,
@@ -53,6 +55,11 @@
   "mac_dinh": {
     "vao": 4,
     "ra": 20
+  },
+  "dem": {
+    "doc_dem": 0.1,
+    "ghi_dem": 1.25,
+    "ghi_dem_12h": 2.5
   },
   "mieng": {
     "_ghi_chu": "Miệng của Mai (F-22). GPT Live 1 tính theo phút phiên (usage.seconds). Gemini 3.8 Live (cả bản Extended Thinking) tính theo token từng loại, USD cho 1 triệu token; loại lạ tính theo giá tiếng.",
